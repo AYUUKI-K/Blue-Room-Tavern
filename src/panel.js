@@ -1,6 +1,7 @@
 import { readTheme } from './theme.js';
 import { getTavern, usePrompt, validPostId } from './chat.js';
 import { checkAndUpdateExtension } from './updates.js';
+import { createNameDialog } from './names.js';
 
 const site = new URL('https://bluethe.cc.cd/');
 const library = new URL('/tavern', site);
@@ -13,6 +14,7 @@ export function createPanel() {
   dialog.innerHTML = `
     <header class="blue-room-bar">
       <div class="blue-room-heading"><span>小剧场书库</span><h2 id="blue-room-panel-title">Blue Room</h2></div>
+      <button type="button" class="blue-room-action blue-room-names-btn">名称替换</button>
       <button type="button" class="blue-room-action blue-room-update">检查更新</button>
       <a class="blue-room-action blue-room-external" target="_blank" rel="noopener noreferrer">打开网站 ↗</a>
       <button type="button" class="blue-room-action blue-room-close" aria-label="关闭 Blue Room" autofocus>×</button>
@@ -22,9 +24,12 @@ export function createPanel() {
   `;
   const frame = dialog.querySelector('iframe');
   const status = dialog.querySelector('.blue-room-status');
+  const namesButton = dialog.querySelector('.blue-room-names-btn');
   const updateButton = dialog.querySelector('.blue-room-update');
   const closeButton = dialog.querySelector('.blue-room-close');
+  const nameDialog = createNameDialog();
   dialog.querySelector('a').href = site.href;
+  namesButton.addEventListener('click', () => nameDialog.open());
   closeButton.addEventListener('click', () => dialog.close());
   updateButton.addEventListener('click', async () => {
     if (updateButton.disabled) return;
@@ -175,6 +180,7 @@ export function createPanel() {
     dispose() {
       clearTimeout(timeout);
       stopTheme();
+      nameDialog.dispose();
       window.removeEventListener('message', receive);
       if (dialog.open) dialog.close();
       dialog.remove();

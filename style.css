@@ -26,13 +26,14 @@ dialog.blue-room-panel::backdrop { background: #080e1b80; }
 .blue-room-panel *, .blue-room-panel *::before, .blue-room-panel *::after { box-sizing: border-box; }
 
 .blue-room-bar {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding: 8px 12px;
   border-bottom: 1px solid var(--br-line);
 }
+.blue-room-heading { margin-right: auto; min-width: 110px; }
 .blue-room-heading span { display: block; font-size: 11px; }
 .blue-room-heading h2 { margin: 0; font: 400 clamp(20px, 3vw, 26px)/1.15 Georgia, serif; color: inherit; }
 .blue-room-action {
@@ -80,7 +81,8 @@ dialog.blue-room-panel::backdrop { background: #080e1b80; }
   color: var(--SmartThemeQuoteColor, #a8c9ff);
 }
 
-.blue-room-repo {
+.blue-room-repo,
+.blue-room-names {
   box-sizing: border-box;
   width: min(540px, calc(100% - 24px));
   max-height: calc(100% - 24px);
@@ -93,18 +95,22 @@ dialog.blue-room-panel::backdrop { background: #080e1b80; }
   backdrop-filter: blur(22px);
   overflow: auto;
 }
-
-.blue-room-repo::backdrop { background: #101923a8; }
-.blue-room-repo form, .blue-room-repo label { display: grid; gap: 6px; }
-.blue-room-repo form { gap: 12px; }
-.blue-room-repo header, .blue-room-repo footer, .blue-room-repo .blue-room-repo-toggle {
+.blue-room-names { width: min(440px, calc(100% - 24px)); }
+.blue-room-repo::backdrop,
+.blue-room-names::backdrop { background: #101923a8; }
+:is(.blue-room-repo, .blue-room-names) form,
+:is(.blue-room-repo, .blue-room-names) label { display: grid; gap: 6px; }
+:is(.blue-room-repo, .blue-room-names) form { gap: 12px; }
+:is(.blue-room-repo, .blue-room-names) header,
+:is(.blue-room-repo, .blue-room-names) footer,
+.blue-room-repo-toggle {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-.blue-room-repo header { justify-content: space-between; }
-.blue-room-repo footer { justify-content: flex-end; }
-.blue-room-repo :is(input[type=text], select, textarea) {
+:is(.blue-room-repo, .blue-room-names) header { justify-content: space-between; }
+:is(.blue-room-repo, .blue-room-names) footer { justify-content: flex-end; }
+:is(.blue-room-repo, .blue-room-names) :is(input[type=text], select, textarea) {
   box-sizing: border-box;
   width: 100%;
   min-height: 40px;
@@ -116,7 +122,11 @@ dialog.blue-room-panel::backdrop { background: #080e1b80; }
   font: inherit;
 }
 .blue-room-repo textarea { resize: vertical; line-height: 1.55; }
-.blue-room-repo :is(h2, p) { margin: 0; }
+:is(.blue-room-repo, .blue-room-names) :is(h2, p) { margin: 0; }
+.blue-room-names-desc { font-size: 12px; opacity: 0.85; line-height: 1.55; }
+.blue-room-names-quick { display: flex; justify-content: flex-start; }
+.blue-room-names-quick .blue-room-action { min-height: 34px; font-size: 12px; }
+.blue-room-names small[data-card-label] { display: block; margin-top: 2px; font-size: 12px; opacity: 0.78; }
 .blue-room-repo p:empty { display: none; }
 .blue-room-repo [hidden] { display: none !important; }
 

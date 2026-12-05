@@ -1,3 +1,5 @@
+import { applyPromptNames, loadNameMap } from './names.js';
+
 const sourceKey = 'blueRoomPostId';
 const lastPostKey = 'blue-room-tavern:last-post-v1';
 export const FLOOR_SYNC_EVENT = 'blue-room:floor-sync';
@@ -112,12 +114,18 @@ export function listenForDrafts() {
   };
 }
 
-export async function usePrompt(action, postId, text) {
+export async function usePrompt(action, postId, rawText) {
   const context = getTavern();
   const chat = chatKey(context);
   if (!chat) throw new Error('请先在酒馆打开一个聊天。');
   const input = document.getElementById('send_textarea');
   if (!(input instanceof HTMLTextAreaElement)) throw new Error('找不到酒馆输入框。');
+
+  const nameMap = loadNameMap();
+  const text = nameMap.autoApply && (nameMap.charName || nameMap.userName)
+    ? applyPromptNames(rawText, nameMap).text
+    : rawText;
+
   if (action === 'draft') {
     const prefix = input.value.trim() ? `${input.value.trimEnd()}\n\n` : '';
     // A public prompt beginning with / is chat text, not a SillyTavern command.
