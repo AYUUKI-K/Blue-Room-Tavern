@@ -45,14 +45,26 @@ function writeAll(all) {
   }
 }
 
-export function loadNameMap() {
+function readNameSettings() {
   const all = readAll();
-  const entry = all[getSaveKey()] ?? all[getCharKey()];
+  const chatId = getChatId();
+  const charKey = getCharKey();
+  const saved = chatId ? all[`${charKey}::chat:${chatId}`] : null;
+  const fallback = all[charKey];
+  const entry = saved ?? fallback;
   return {
-    charName: typeof entry?.charName === 'string' ? entry.charName : '',
-    userName: typeof entry?.userName === 'string' ? entry.userName : '',
-    autoApply: typeof entry?.autoApply === 'boolean' ? entry.autoApply : true,
+    chatId,
+    inherited: Boolean(chatId && saved == null && fallback != null),
+    map: {
+      charName: typeof entry?.charName === 'string' ? entry.charName : '',
+      userName: typeof entry?.userName === 'string' ? entry.userName : '',
+      autoApply: typeof entry?.autoApply === 'boolean' ? entry.autoApply : true,
+    },
   };
+}
+
+export function loadNameMap() {
+  return readNameSettings().map;
 }
 
 export function saveNameMap(entry) {
@@ -170,11 +182,11 @@ export function createNameDialog(onReplace) {
 
   function open() {
     const ctx = readContext();
-    const current = loadNameMap();
-    const chatId = getChatId();
+    const { map: current, chatId, inherited } = readNameSettings();
     cardLabel.textContent = chatId
-      ? `当前存档：${ctx?.name2 || '全局'} · ${chatId}`
+      ? `${inherited ? '继承自角色默认 · ' : '当前存档：'}${ctx?.name2 || '全局'} · ${chatId}`
       : `当前角色卡：${ctx?.name2 || '全局默认'}`;
+    cardLabel.title = cardLabel.textContent;
     charInput.placeholder = ctx?.name2 ? `当前角色：${ctx.name2}` : '留空不替换 char';
     userInput.placeholder = ctx?.name1 ? `当前用户：${ctx.name1}` : '留空不替换 user';
     charInput.value = current.charName;

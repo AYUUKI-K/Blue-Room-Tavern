@@ -1,3 +1,5 @@
+import { hasHtmlMarkup, normalizeRepoHtml, parseExcludedTags } from './repo-content.js';
+
 export const STORAGE_KEY = 'blue-room-tavern:repo-mask-v2';
 const LEGACY_STORAGE_KEY = 'blue-room-tavern:repo-mask-v1';
 export const MASK_MODES = ['keepEdge', 'full', 'fixed'];
@@ -20,9 +22,9 @@ const DEFAULT_CONFIG = {
   customChar: '█',
   fixedText: '***',
   extraNames: [],
+  stripInternalTags: true,
+  excludedTags: [],
 };
-
-const HTML_MARKUP_RE = /<(?:style|div|span|section|article|table|p|h[1-6]|header|footer|main|details|summary|blockquote|ul|ol|li|hr|br|img|svg)\b[^>]*>/i;
 
 function firstGrapheme(value, fallback = '█') {
   const trimmed = String(value ?? '').trim();
@@ -43,17 +45,10 @@ function dedupeStrings(items) {
 }
 
 /**
- * Detect whether a floor message contains HTML/CSS markup for styled Repo cards.
- */
-export function hasHtmlMarkup(text) {
-  return HTML_MARKUP_RE.test(String(text ?? ''));
-}
-
-/**
  * Strip dangerous tags, event handlers, and javascript: URLs from Repo HTML.
  */
 export function sanitizeRepoHtml(html) {
-  let clean = String(html ?? '');
+  let clean = normalizeRepoHtml(html);
   clean = clean.replace(/<\s*(script|iframe|object|embed|form|meta|link|base)\b[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, '');
   clean = clean.replace(/<\s*(script|iframe|object|embed|form|meta|link|base)\b[^>]*\/?>/gi, '');
   clean = clean.replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
@@ -83,6 +78,8 @@ export function sanitizeConfig(raw) {
     customChar,
     fixedText,
     extraNames,
+    stripInternalTags: typeof src.stripInternalTags === 'boolean' ? src.stripInternalTags : DEFAULT_CONFIG.stripInternalTags,
+    excludedTags: Array.isArray(src.excludedTags) ? parseExcludedTags(src.excludedTags) : [],
   };
 }
 

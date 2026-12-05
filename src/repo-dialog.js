@@ -1,5 +1,6 @@
 import { readFloor, validPostId } from './chat.js';
-import { applyRepoMask, hasHtmlMarkup, loadMaskConfig, parseExtraNames, sanitizeConfig, sanitizeRepoHtml, saveMaskConfig } from './mask.js';
+import { applyRepoMask, loadMaskConfig, parseExtraNames, sanitizeRepoHtml, saveMaskConfig } from './mask.js';
+import { filterRepoContent, hasHtmlMarkup, parseExcludedTags } from './repo-content.js';
 
 const site = 'https://bluethe.cc.cd';
 const maxLength = 35000;
@@ -15,14 +16,13 @@ function storyId(value) {
 }
 
 function buildRepoSrcDoc(html) {
-  const safe = sanitizeRepoHtml(html);
   return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'">
   <style>
     :root { color-scheme: light dark; }
     body { margin: 0; padding: 10px; font: 14px/1.6 system-ui, -apple-system, sans-serif; overflow-wrap: anywhere; }
     img, svg { max-width: 100%; }
-  </style></head><body>${safe}</body></html>`;
+  </style></head><body>${html}</body></html>`;
 }
 
 /**
@@ -80,6 +80,18 @@ export function createRepoDialog(openReview) {
           <div class="blue-room-mask-chips" aria-label="已添加的手动屏蔽词"></div>
         </div>
       </div>
+      <div class="blue-room-mask-options">
+        <label class="blue-room-repo-toggle"><input name="stripInternalTags" type="checkbox" checked> 自动清理思考和变量标签</label>
+        <div class="blue-room-mask-extra">
+          <label>排除标签
+            <div class="blue-room-mask-add">
+              <input name="tagInput" type="text" placeholder="例如 status, memory, 摘要" maxlength="500">
+              <button type="button" class="blue-room-action" data-add-tag>添加</button>
+            </div>
+          </label>
+          <div class="blue-room-mask-chips" data-excluded-tags aria-label="已添加的排除标签"></div>
+        </div>
+      </div>
       <div class="blue-room-preview-block">
         <div class="blue-room-preview-head">
           <span>分享预览 <small data-count></small></span>
@@ -89,10 +101,13 @@ export function createRepoDialog(openReview) {
           </div>
         </div>
         <iframe class="blue-room-repo-iframe" sandbox="" title="CSS Repo 渲染预览" hidden></iframe>
-        <textarea name="preview" rows="7" readonly></textarea>
+        <textarea name="preview" rows="7" aria-label="可编辑的 Repo 源码"></textarea>
       </div>
       <p role="status"></p>
-      <footer><button type="submit" class="blue-room-action">去确认 Repo</button></footer>
+      <footer>
+        <button type="button" class="blue-room-action" data-reset-preview>重置编辑</button>
+        <button type="submit" class="blue-room-action">去确认 Repo</button>
+      </footer>
     </form>`;
   document.body.append(dialog);
 
@@ -107,6 +122,8 @@ export function createRepoDialog(openReview) {
   const customChar = form.elements.namedItem('customChar');
   const fixedText = form.elements.namedItem('fixedText');
   const extraInput = form.elements.namedItem('extraInput');
+  const stripInternal = form.elements.namedItem('stripInternalTags');
+  const tagInput = form.elements.namedItem('tagInput');
   const preview = form.elements.namedItem('preview');
   const previewFrame = form.querySelector('.blue-room-repo-iframe');
   const previewTabs = form.querySelector('.blue-room-repo-preview-tabs');
@@ -117,18 +134,21 @@ export function createRepoDialog(openReview) {
   const customCharRow = form.querySelector('[data-field="customChar"]');
   const fixedTextRow = form.querySelector('[data-field="fixedText"]');
   const chipsContainer = form.querySelector('.blue-room-mask-chips');
+  const excludedContainer = form.querySelector('[data-excluded-tags]');
   const countLabel = form.querySelector('[data-count]');
   const notice = form.querySelector('[role=status]');
+  const reset = form.querySelector('[data-reset-preview]');
+  const submit = form.querySelector('button[type=submit]');
 
   let current = null;
   let config = loadMaskConfig();
   let viewMode = 'render';
   let renderedText = '';
+  let generatedText = '';
 
-  function renderChips() {
-    chipsContainer.replaceChildren();
-    if (!config.extraNames.length) return;
-    for (const word of config.extraNames) {
+  function renderChips(container, words) {
+    container.replaceChildren();
+    for (const word of words) {
       const chip = document.createElement('span');
       chip.className = 'blue-room-mask-chip';
       const label = document.createElement('span');
@@ -140,7 +160,7 @@ export function createRepoDialog(openReview) {
       remove.dataset.removeWord = word;
       remove.textContent = '×';
       chip.append(label, remove);
-      chipsContainer.append(chip);
+      container.append(chip);
     }
   }
 
@@ -152,12 +172,16 @@ export function createRepoDialog(openReview) {
     style.value = config.style;
     customChar.value = config.customChar;
     fixedText.value = config.fixedText;
+    stripInternal.checked = config.stripInternalTags;
     extraInput.value = '';
-    renderChips();
+    tagInput.value = '';
+    renderChips(chipsContainer, config.extraNames);
+    renderChips(excludedContainer, config.excludedTags);
   }
 
   function syncConfigFromForm() {
-    config = saveMaskConfig(sanitizeConfig({
+    config = saveMaskConfig({
+      ...config,
       enabled: enabled.checked,
       maskUser: maskUser.checked,
       maskChar: maskChar.checked,
@@ -165,11 +189,14 @@ export function createRepoDialog(openReview) {
       style: style.value,
       customChar: customChar.value || '█',
       fixedText: fixedText.value || '***',
-      extraNames: config.extraNames,
-    }));
+      stripInternalTags: stripInternal.checked,
+    });
   }
 
-  function updateVisibility(isHtml) {
+  function refreshPreview() {
+    const filtered = filterRepoContent(preview.value, config);
+    const isHtml = hasHtmlMarkup(filtered);
+    const text = isHtml ? sanitizeRepoHtml(filtered) : filtered.trim();
     maskOptions.hidden = !config.enabled;
     const isFixed = config.mode === 'fixed';
     styleRow.hidden = isFixed;
@@ -179,37 +206,53 @@ export function createRepoDialog(openReview) {
     previewTabs.hidden = !isHtml;
     const showRender = isHtml && viewMode === 'render';
     previewFrame.hidden = !showRender;
-    if (showRender && renderedText !== preview.value) {
-      renderedText = preview.value;
+    if (showRender && renderedText !== text) {
+      renderedText = text;
       previewFrame.srcdoc = buildRepoSrcDoc(renderedText);
     }
     preview.hidden = showRender;
     renderTab.setAttribute('aria-pressed', String(showRender));
     sourceTab.setAttribute('aria-pressed', String(!showRender));
+    reset.disabled = preview.value === generatedText;
+    const length = text.length;
+    countLabel.textContent = `${length} / ${maxLength}`;
+    submit.disabled = !length || length > maxLength;
+    notice.textContent = length > maxLength ? `内容超过 ${maxLength} 字，可以在源码中裁剪。`
+      : !length ? '没有可分享的内容。'
+      : reset.disabled ? '' : '更改打码或排除设置会重新生成预览。';
+    return { text, isHtml };
   }
 
-  function renderPreview() {
+  function regeneratePreview() {
     if (!current) return;
     const extraPending = parseExtraNames(extraInput.value);
-    const maskedText = applyRepoMask(current.text, { ...current, extraPending }, config);
-    const isHtml = hasHtmlMarkup(maskedText);
-    preview.value = maskedText;
-    updateVisibility(isHtml);
-    const len = maskedText.length;
-    countLabel.textContent = `${len} / ${maxLength}`;
-    notice.textContent = len > maxLength ? `这一层超过 ${maxLength} 字，暂时无法分享。` : '';
+    generatedText = applyRepoMask(filterRepoContent(current.text, config), { ...current, extraPending }, config);
+    preview.value = generatedText;
+    refreshPreview();
   }
 
-  function addExtraWords() {
-    const words = parseExtraNames(extraInput.value);
-    if (!words.length) return;
-    config = saveMaskConfig({
-      ...config,
-      extraNames: [...config.extraNames, ...words],
+  function bindChipEditor(input, container, add, parse, key) {
+    function update(words) {
+      config = saveMaskConfig({ ...config, [key]: words });
+      renderChips(container, config[key]);
+      regeneratePreview();
+    }
+    function addWords() {
+      const words = parse(input.value);
+      if (!words.length) return;
+      input.value = '';
+      update([...config[key], ...words]);
+    }
+    add.addEventListener('click', addWords);
+    input.addEventListener('keydown', event => {
+      if (event.key !== 'Enter' || event.isComposing) return;
+      event.preventDefault();
+      addWords();
     });
-    extraInput.value = '';
-    renderChips();
-    renderPreview();
+    container.addEventListener('click', event => {
+      const button = event.target.closest?.('[data-remove-word]');
+      if (button) update(config[key].filter(word => word !== button.dataset.removeWord));
+    });
   }
 
   function open(index) {
@@ -221,50 +264,37 @@ export function createRepoDialog(openReview) {
     sourceHint.textContent = '已匹配本轮小剧场';
     notice.textContent = '';
     hydrateControls();
-    renderPreview();
+    regeneratePreview();
     dialog.showModal();
   }
 
   form.addEventListener('input', event => {
-    if (event.target === source) return;
+    if (event.target === source || event.target === tagInput) return;
+    if (event.target === preview) {
+      viewMode = 'source';
+      refreshPreview();
+      return;
+    }
     if (event.target === extraInput) {
-      renderPreview();
+      regeneratePreview();
       return;
     }
     syncConfigFromForm();
-    renderPreview();
-  });
-
-  form.addEventListener('change', event => {
-    if (event.target === source || event.target === extraInput) return;
-    syncConfigFromForm();
-    renderPreview();
+    regeneratePreview();
   });
 
   previewTabs.addEventListener('click', event => {
     const btn = event.target.closest?.('[data-preview-mode]');
     if (!btn) return;
     viewMode = btn.dataset.previewMode === 'source' ? 'source' : 'render';
-    updateVisibility(hasHtmlMarkup(preview.value));
+    refreshPreview();
   });
 
-  form.querySelector('[data-add-extra]').addEventListener('click', addExtraWords);
-  extraInput.addEventListener('keydown', event => {
-    if (event.key !== 'Enter') return;
-    event.preventDefault();
-    addExtraWords();
-  });
-
-  chipsContainer.addEventListener('click', event => {
-    const btn = event.target.closest?.('[data-remove-word]');
-    if (!btn) return;
-    const target = btn.dataset.removeWord;
-    config = saveMaskConfig({
-      ...config,
-      extraNames: config.extraNames.filter(word => word !== target),
-    });
-    renderChips();
-    renderPreview();
+  bindChipEditor(extraInput, chipsContainer, form.querySelector('[data-add-extra]'), parseExtraNames, 'extraNames');
+  bindChipEditor(tagInput, excludedContainer, form.querySelector('[data-add-tag]'), parseExcludedTags, 'excludedTags');
+  reset.addEventListener('click', () => {
+    preview.value = generatedText;
+    refreshPreview();
   });
 
   form.querySelector('[data-close]').addEventListener('click', () => dialog.close());
@@ -275,6 +305,7 @@ export function createRepoDialog(openReview) {
     preview.value = '';
     previewFrame.removeAttribute('srcdoc');
     renderedText = '';
+    generatedText = '';
     notice.textContent = '';
   });
 
@@ -287,9 +318,9 @@ export function createRepoDialog(openReview) {
       source.focus();
       return;
     }
-    if (!preview.value.trim() || preview.value.length > maxLength) return;
-    const isHtml = hasHtmlMarkup(preview.value);
-    const repo = { postId, text: preview.value, masked: config.enabled, isHtml };
+    const { text, isHtml } = refreshPreview();
+    if (submit.disabled) return;
+    const repo = { postId, text, masked: config.enabled, isHtml };
     dialog.close();
     openReview(repo);
   });

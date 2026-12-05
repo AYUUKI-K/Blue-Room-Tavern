@@ -344,18 +344,13 @@ export function createFloorToneManager(onStateChange = () => {}) {
   }
 
   function toggleFloor(index) {
-    const context = getTavern();
-    const lastIndex = (context?.chat?.length ?? 0) - 1;
-    const standalone = getStandaloneToneWidget();
-
-    // If standalone Theater-Tone already painted the last floor, toggle via it to avoid double-painting.
-    if (standalone && index === lastIndex && standalone.hasAttribute('data-tone') && !toned.has(index)) {
-      standalone.querySelector('.theater-tone-button')?.click();
-      return;
-    }
-
     if (toned.has(index)) {
       restoreFloor(index, false);
+      return;
+    }
+    const standalone = getActiveStandaloneTone(index);
+    if (standalone) {
+      standalone.querySelector('.theater-tone-button')?.click();
       return;
     }
 
@@ -368,11 +363,6 @@ export function createFloorToneManager(onStateChange = () => {}) {
       if (content.querySelector('details:not([open])')) notify('info', '请先展开该楼层的小剧场，再点一次换色');
       else notify('info', unreadableFrames ? '该楼层的前端尚未加载或无法读取' : '该楼层没有可改色的 HTML');
       return;
-    }
-
-    // If standalone Theater-Tone is active on the last floor and we are painting it, clear standalone first.
-    if (standalone && index === lastIndex && standalone.hasAttribute('data-tone')) {
-      standalone.querySelector('.theater-tone-button')?.click();
     }
 
     const light = results.reduce((sum, target) => sum + target.lightShare * target.weight, 0);
@@ -405,14 +395,29 @@ export function createFloorToneManager(onStateChange = () => {}) {
     notify('success', `已切换为${wasLight ? '暗' : '亮'}色系${unreadableFrames ? '（部分前端无法读取）' : ''}`);
   }
 
+  function getActiveStandaloneTone(index) {
+    const lastIndex = (getTavern()?.chat?.length ?? 0) - 1;
+    const widget = getStandaloneToneWidget();
+    return index >= 0 && index === lastIndex && widget?.hasAttribute('data-tone') ? widget : null;
+  }
+
   function isFloorToned(index) {
-    return toned.has(index);
+    return toned.has(index) || Boolean(getActiveStandaloneTone(index));
   }
 
   const themeObserver = new MutationObserver(scheduleTheme);
   const attrOptions = { attributes: true, attributeFilter: ['class', 'style'] };
   themeObserver.observe(document.documentElement, attrOptions);
   themeObserver.observe(document.body, attrOptions);
+  let standaloneWidget = getStandaloneToneWidget();
+  const standaloneObserver = new MutationObserver(records => {
+    const widget = getStandaloneToneWidget();
+    const changed = widget !== standaloneWidget ||
+      records.some(record => record.type === 'attributes' && record.target === widget);
+    standaloneWidget = widget;
+    if (changed) onStateChange();
+  });
+  standaloneObserver.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-tone'] });
   document.addEventListener('click', onStandaloneCaptureClick, true);
 
   const unsubscribeEvents = subscribeTavernEvents({
@@ -430,6 +435,7 @@ export function createFloorToneManager(onStateChange = () => {}) {
       restoreAll();
       cancelAnimationFrame(themeFrame);
       themeObserver.disconnect();
+      standaloneObserver.disconnect();
       document.removeEventListener('click', onStandaloneCaptureClick, true);
       unsubscribeEvents();
     },

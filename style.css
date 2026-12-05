@@ -57,6 +57,7 @@ dialog.blue-room-panel::backdrop { background: #080e1b80; }
 .blue-room-action[aria-busy="true"] { opacity: .65; }
 .blue-room-action:hover { background: color-mix(in srgb, var(--br-ink) 9%, transparent); color: var(--br-ink); }
 .blue-room-action:focus-visible { outline: 2px solid var(--br-accent); outline-offset: 2px; }
+.blue-room-action:disabled { opacity: .55; cursor: default; }
 .blue-room-close { min-width: 44px; font-size: 24px; }
 .blue-room-status { padding: 8px 12px; border-bottom: 1px solid var(--br-line); font-size: 12px; }
 .blue-room-status[hidden] { display: none; }
