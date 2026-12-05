@@ -51,6 +51,7 @@ export function listenForDrafts() {
     message.extra[sourceKey] = draft.postId;
     draft = null;
     capturedDraft = null;
+    void current.saveChat?.();
   }
 
   source.on(events.GENERATION_AFTER_COMMANDS, beforeSend);

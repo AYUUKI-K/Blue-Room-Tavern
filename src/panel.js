@@ -152,6 +152,16 @@ export function createPanel() {
       darkScheme.addEventListener('change', scheduleTheme);
       if (loaded) {
         sendTheme();
+        if (!ready) {
+          clearTimeout(timeout);
+          status.textContent = '正在连接 Blue Room…';
+          status.hidden = false;
+          frame.src = library.href;
+          timeout = setTimeout(() => {
+            if (!ready) status.textContent = '暂未收到网站响应。可以点右上角「打开网站」。';
+          }, readyTimeout);
+          return;
+        }
         if (liteReady) frame.contentWindow?.postMessage({ type: 'blue-room:panel-open' }, site.origin);
         return;
       }

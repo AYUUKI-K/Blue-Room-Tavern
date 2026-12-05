@@ -1,31 +1,52 @@
 import { getFloorRepoPostId, getTavern } from './chat.js';
 
 /**
- * Mount compact Repo shortcut buttons only on eligible mini-theater floor messages.
+ * Mount compact Repo and Theater-Tone shortcut buttons on eligible mini-theater floor messages.
  */
-export function attachRepoButtons(chat, onOpenFloor) {
-  if (!chat) return () => {};
+export function attachRepoButtons(chat, { onOpenFloor, onToggleTone, isFloorToned }) {
+  if (!chat) return { syncToneStates() {}, dispose() {} };
   let frame;
+
+  function syncToneStates() {
+    for (const toneButton of chat.querySelectorAll('.blue-room-tone-floor')) {
+      const index = Number(toneButton.closest('.mes[mesid]')?.getAttribute('mesid'));
+      const active = Number.isInteger(index) && Boolean(isFloorToned?.(index));
+      toneButton.setAttribute('aria-pressed', String(active));
+      toneButton.title = active ? '恢复本楼层小剧场原色' : '切换本楼层小剧场亮暗色';
+    }
+  }
 
   function addButtons() {
     for (const floor of chat.querySelectorAll('.mes[mesid] .mes_buttons')) {
       const message = floor.closest('.mes[mesid]');
       const index = Number(message?.getAttribute('mesid'));
-      const existing = floor.querySelector('.blue-room-repo-floor');
+      const existingRepo = floor.querySelector('.blue-room-repo-floor');
+      const existingTone = floor.querySelector('.blue-room-tone-floor');
       const allowed = Number.isInteger(index) && Boolean(getFloorRepoPostId(index));
       if (!allowed) {
-        existing?.remove();
+        existingRepo?.remove();
+        existingTone?.remove();
         continue;
       }
-      if (existing) continue;
-      const button = document.createElement('div');
-      button.setAttribute('role', 'button');
-      button.tabIndex = 0;
-      button.className = 'mes_button blue-room-repo-floor fa-solid fa-paper-plane interactable';
-      button.title = '一键 Repo 到 Blue Room';
-      button.setAttribute('aria-label', '一键 Repo 到 Blue Room');
-      floor.append(button);
+      if (!existingTone && onToggleTone) {
+        const toneBtn = document.createElement('div');
+        toneBtn.setAttribute('role', 'button');
+        toneBtn.tabIndex = 0;
+        toneBtn.className = 'mes_button blue-room-tone-floor fa-solid fa-circle-half-stroke interactable';
+        toneBtn.setAttribute('aria-label', '切换本楼层小剧场亮暗色');
+        floor.append(toneBtn);
+      }
+      if (!existingRepo) {
+        const repoBtn = document.createElement('div');
+        repoBtn.setAttribute('role', 'button');
+        repoBtn.tabIndex = 0;
+        repoBtn.className = 'mes_button blue-room-repo-floor fa-solid fa-paper-plane interactable';
+        repoBtn.title = '一键 Repo 到 Blue Room';
+        repoBtn.setAttribute('aria-label', '一键 Repo 到 Blue Room');
+        floor.append(repoBtn);
+      }
     }
+    syncToneStates();
   }
 
   function scheduleButtons() {
@@ -33,19 +54,32 @@ export function attachRepoButtons(chat, onOpenFloor) {
     frame = requestAnimationFrame(addButtons);
   }
 
+  function triggerElement(target) {
+    const toneBtn = target?.closest?.('.blue-room-tone-floor');
+    if (toneBtn) {
+      const index = Number(toneBtn.closest('.mes[mesid]')?.getAttribute('mesid'));
+      if (Number.isInteger(index)) onToggleTone?.(index);
+      return true;
+    }
+    const repoBtn = target?.closest?.('.blue-room-repo-floor');
+    if (repoBtn) {
+      const index = Number(repoBtn.closest('.mes[mesid]')?.getAttribute('mesid'));
+      if (Number.isInteger(index)) onOpenFloor(index);
+      return true;
+    }
+    return false;
+  }
+
   function click(event) {
-    const button = event.target.closest?.('.blue-room-repo-floor');
-    const message = button?.closest('.mes[mesid]');
-    if (message) onOpenFloor(Number(message.getAttribute('mesid')));
+    triggerElement(event.target);
   }
 
   function keydown(event) {
     if (event.key !== 'Enter' && event.key !== ' ') return;
-    const button = event.target.closest?.('.blue-room-repo-floor');
-    const message = button?.closest('.mes[mesid]');
-    if (!message) return;
-    event.preventDefault();
-    onOpenFloor(Number(message.getAttribute('mesid')));
+    if (event.target?.closest?.('.blue-room-tone-floor, .blue-room-repo-floor')) {
+      event.preventDefault();
+      triggerElement(event.target);
+    }
   }
 
   const observer = new MutationObserver(records => {
@@ -69,14 +103,17 @@ export function attachRepoButtons(chat, onOpenFloor) {
   chat.addEventListener('keydown', keydown);
   addButtons();
 
-  return () => {
-    observer.disconnect();
-    if (sourceBus) {
-      for (const eventName of watchedEvents) sourceBus.removeListener(eventName, scheduleButtons);
-    }
-    cancelAnimationFrame(frame);
-    chat.removeEventListener('click', click);
-    chat.removeEventListener('keydown', keydown);
-    chat.querySelectorAll('.blue-room-repo-floor').forEach(button => button.remove());
+  return {
+    syncToneStates,
+    dispose() {
+      observer.disconnect();
+      if (sourceBus) {
+        for (const eventName of watchedEvents) sourceBus.removeListener(eventName, scheduleButtons);
+      }
+      cancelAnimationFrame(frame);
+      chat.removeEventListener('click', click);
+      chat.removeEventListener('keydown', keydown);
+      chat.querySelectorAll('.blue-room-repo-floor, .blue-room-tone-floor').forEach(button => button.remove());
+    },
   };
 }
