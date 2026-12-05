@@ -16,14 +16,21 @@ function openPanel(repo) {
 function attachEntry() {
   const menu = document.getElementById('extensionsMenu') ?? document.getElementById('extensions_settings2');
   if (!menu) return false;
-  menuItem = document.createElement('button');
-  menuItem.type = 'button';
-  menuItem.className = 'list-group-item flex-container flexGap5 blue-room-menu-item';
+  menuItem = document.createElement('div');
+  menuItem.setAttribute('role', 'button');
+  menuItem.tabIndex = 0;
+  menuItem.className = 'list-group-item flex-container flexGap5 interactable blue-room-menu-item';
   const icon = document.createElement('i');
   icon.className = 'fa-solid fa-book-open';
   icon.setAttribute('aria-hidden', 'true');
   menuItem.append(icon, document.createTextNode(' Blue Room 小剧场'));
   menuItem.addEventListener('click', () => openPanel());
+  menuItem.addEventListener('keydown', event => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      openPanel();
+    }
+  });
   menu.append(menuItem);
   return true;
 }

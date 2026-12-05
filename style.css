@@ -54,7 +54,7 @@ dialog.blue-room-panel::backdrop { background: #080e1b80; }
 .blue-room-status { padding: 8px 12px; border-bottom: 1px solid var(--br-line); font-size: 12px; }
 .blue-room-status[hidden] { display: none; }
 .blue-room-frame { display: block; flex: 1 1 0; width: 100%; min-height: 0; border: 0; }
-.blue-room-menu-item { width: 100%; cursor: pointer; }
+.blue-room-menu-item { cursor: pointer; }
 
 @media (max-width: 640px), (max-height: 480px) {
   dialog.blue-room-panel { width: 100%; height: 100vh; height: 100dvh; border: 0; border-radius: 0; }
