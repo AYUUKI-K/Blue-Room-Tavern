@@ -1,4 +1,5 @@
-export const STORAGE_KEY = 'blue-room-tavern:repo-mask-v1';
+export const STORAGE_KEY = 'blue-room-tavern:repo-mask-v2';
+const LEGACY_STORAGE_KEY = 'blue-room-tavern:repo-mask-v1';
 export const MASK_MODES = ['keepEdge', 'full', 'fixed'];
 export const MASK_STYLES = {
   block: '█',
@@ -14,7 +15,7 @@ const DEFAULT_CONFIG = {
   enabled: true,
   maskUser: true,
   maskChar: true,
-  mode: 'keepEdge',
+  mode: 'full',
   style: 'block',
   customChar: '█',
   fixedText: '***',
@@ -91,8 +92,15 @@ export function sanitizeConfig(raw) {
 export function loadMaskConfig() {
   try {
     const raw = globalThis.localStorage?.getItem(STORAGE_KEY);
-    if (!raw) return sanitizeConfig(DEFAULT_CONFIG);
-    return sanitizeConfig(JSON.parse(raw));
+    if (raw) return sanitizeConfig(JSON.parse(raw));
+    const legacyRaw = globalThis.localStorage?.getItem(LEGACY_STORAGE_KEY);
+    if (legacyRaw) {
+      const legacy = JSON.parse(legacyRaw);
+      const migrated = sanitizeConfig({ ...(legacy && typeof legacy === 'object' ? legacy : {}), mode: 'full' });
+      saveMaskConfig(migrated);
+      return migrated;
+    }
+    return sanitizeConfig(DEFAULT_CONFIG);
   } catch {
     return sanitizeConfig(DEFAULT_CONFIG);
   }

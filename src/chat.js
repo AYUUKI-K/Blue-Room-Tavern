@@ -117,25 +117,33 @@ export async function usePrompt(action, postId, text) {
   };
 }
 
+export function getFloorRepoPostId(index) {
+  const context = getTavern();
+  const chat = context?.chat;
+  const message = chat?.[index];
+  if (!message?.mes?.trim() || message.is_system || message.is_user) return null;
+  const direct = message.extra?.[sourceKey];
+  if (validPostId(direct)) return direct;
+  for (let i = index - 1; i >= 0; i--) {
+    const prev = chat[i];
+    if (!prev) continue;
+    const id = prev.extra?.[sourceKey];
+    if (validPostId(id)) return id;
+    if (prev.is_user) return null;
+  }
+  return null;
+}
+
 export function readFloor(index) {
   const context = getTavern();
   const message = context?.chat?.[index];
   if (!message?.mes?.trim() || message.is_system) return null;
-  let postId;
-  let sourceFromFloor = false;
-  for (let i = index; i >= 0; i--) {
-    const id = context.chat[i]?.extra?.[sourceKey];
-    if (validPostId(id)) {
-      postId = id;
-      sourceFromFloor = true;
-      break;
-    }
-  }
-  if (!postId) postId = loadLastPostId();
+  const floorPostId = getFloorRepoPostId(index);
+  const postId = floorPostId ?? loadLastPostId();
   return {
     text: message.mes,
     postId,
-    sourceFromFloor,
+    sourceFromFloor: Boolean(floorPostId),
     userNames: [context.name1, message.is_user ? message.name : null].filter(Boolean),
     charNames: [context.name2, !message.is_user ? message.name : null].filter(Boolean),
   };

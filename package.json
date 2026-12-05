@@ -1,9 +1,9 @@
 {
   "name": "blue-room-tavern",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "private": true,
   "type": "module",
   "scripts": {
-    "check": "node --check index.js && node --check src/panel.js && node --check src/theme.js && node --check src/chat.js && node --check src/mask.js && node --check src/repo.js"
+    "check": "node --check index.js && node --check src/panel.js && node --check src/theme.js && node --check src/chat.js && node --check src/mask.js && node --check src/repo.js && node --check src/updates.js"
   }
 }

@@ -1,5 +1,6 @@
 import { readTheme } from './theme.js';
-import { usePrompt, validPostId } from './chat.js';
+import { getTavern, usePrompt, validPostId } from './chat.js';
+import { checkAndUpdateExtension } from './updates.js';
 
 const site = new URL('https://bluethe.cc.cd/');
 const library = new URL('/tavern', site);
@@ -12,6 +13,7 @@ export function createPanel() {
   dialog.innerHTML = `
     <header class="blue-room-bar">
       <div class="blue-room-heading"><span>小剧场书库</span><h2 id="blue-room-panel-title">Blue Room</h2></div>
+      <button type="button" class="blue-room-action blue-room-update">检查更新</button>
       <a class="blue-room-action blue-room-external" target="_blank" rel="noopener noreferrer">打开网站 ↗</a>
       <button type="button" class="blue-room-action blue-room-close" aria-label="关闭 Blue Room" autofocus>×</button>
     </header>
@@ -20,8 +22,31 @@ export function createPanel() {
   `;
   const frame = dialog.querySelector('iframe');
   const status = dialog.querySelector('.blue-room-status');
+  const updateButton = dialog.querySelector('.blue-room-update');
+  const closeButton = dialog.querySelector('.blue-room-close');
   dialog.querySelector('a').href = site.href;
-  dialog.querySelector('button').addEventListener('click', () => dialog.close());
+  closeButton.addEventListener('click', () => dialog.close());
+  updateButton.addEventListener('click', async () => {
+    if (updateButton.disabled) return;
+    updateButton.disabled = true;
+    const prevLabel = updateButton.textContent;
+    updateButton.textContent = '检查中…';
+    const result = await checkAndUpdateExtension({
+      moduleUrl: import.meta.url,
+      getContext: getTavern,
+      onStatus(message) {
+        status.textContent = message;
+        status.hidden = false;
+      },
+    });
+    if (!result.updated) {
+      updateButton.disabled = false;
+      updateButton.textContent = prevLabel;
+      setTimeout(() => {
+        if (ready && status.textContent === result.message) status.hidden = true;
+      }, 3000);
+    }
+  });
   frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads');
   frame.setAttribute('allow', `clipboard-write ${site.origin}`);
 

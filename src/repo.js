@@ -1,4 +1,4 @@
-import { readFloor, validPostId } from './chat.js';
+import { getFloorRepoPostId, getTavern, readFloor, validPostId } from './chat.js';
 import { applyRepoMask, hasHtmlMarkup, loadMaskConfig, parseExtraNames, sanitizeConfig, sanitizeRepoHtml, saveMaskConfig } from './mask.js';
 
 const site = 'https://bluethe.cc.cd';
@@ -232,7 +232,15 @@ export function attachRepo(openReview) {
 
   function addButtons() {
     for (const floor of chat.querySelectorAll('.mes[mesid] .mes_buttons')) {
-      if (floor.querySelector('.blue-room-repo-floor')) continue;
+      const message = floor.closest('.mes[mesid]');
+      const index = Number(message?.getAttribute('mesid'));
+      const existing = floor.querySelector('.blue-room-repo-floor');
+      const allowed = Number.isInteger(index) && Boolean(getFloorRepoPostId(index));
+      if (!allowed) {
+        existing?.remove();
+        continue;
+      }
+      if (existing) continue;
       const button = document.createElement('div');
       button.setAttribute('role', 'button');
       button.tabIndex = 0;
@@ -328,10 +336,27 @@ export function attachRepo(openReview) {
     frame = requestAnimationFrame(addButtons);
   });
   observer.observe(chat, { childList: true, subtree: true });
+
+  const context = getTavern();
+  const events = context?.eventTypes ?? context?.event_types;
+  const sourceBus = context?.eventSource;
+  const scheduleButtons = () => {
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(addButtons);
+  };
+  const watchedEvents = ['MESSAGE_SENT', 'CHARACTER_MESSAGE_RENDERED', 'MESSAGE_UPDATED', 'CHAT_CHANGED']
+    .map(name => events?.[name])
+    .filter(Boolean);
+  if (sourceBus) {
+    for (const eventName of watchedEvents) sourceBus.on(eventName, scheduleButtons);
+  }
   addButtons();
 
   return () => {
     observer.disconnect();
+    if (sourceBus) {
+      for (const eventName of watchedEvents) sourceBus.removeListener(eventName, scheduleButtons);
+    }
     cancelAnimationFrame(frame);
     chat.removeEventListener('click', click);
     chat.querySelectorAll('.blue-room-repo-floor').forEach(button => button.remove());
