@@ -1,0 +1,9 @@
+{
+  "name": "blue-room-tavern",
+  "version": "0.1.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node --check index.js && node --check src/panel.js && node --check src/theme.js"
+  }
+}

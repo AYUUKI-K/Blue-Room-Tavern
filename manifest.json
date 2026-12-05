@@ -1,0 +1,16 @@
+{
+  "display_name": "Blue Room 小剧场",
+  "loading_order": 115,
+  "js": "index.js",
+  "css": "style.css",
+  "author": "AYUUKI-K",
+  "version": "0.1.1",
+  "homePage": "https://github.com/AYUUKI-K/Blue-Room-Tavern",
+  "auto_update": false,
+  "hooks": {
+    "activate": "activate",
+    "enable": "activate",
+    "disable": "deactivate",
+    "delete": "deactivate"
+  }
+}
