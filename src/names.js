@@ -14,6 +14,18 @@ function getCharKey() {
   return 'global';
 }
 
+function getChatId() {
+  const ctx = readContext();
+  const id = ctx?.getCurrentChatId?.() ?? ctx?.chatId;
+  return id != null && String(id).trim() ? String(id).trim() : null;
+}
+
+function getSaveKey() {
+  const charKey = getCharKey();
+  const chatId = getChatId();
+  return chatId ? `${charKey}::chat:${chatId}` : charKey;
+}
+
 function readAll() {
   try {
     const raw = globalThis.localStorage?.getItem(STORAGE_KEY);
@@ -34,7 +46,8 @@ function writeAll(all) {
 }
 
 export function loadNameMap() {
-  const entry = readAll()[getCharKey()];
+  const all = readAll();
+  const entry = all[getSaveKey()] ?? all[getCharKey()];
   return {
     charName: typeof entry?.charName === 'string' ? entry.charName : '',
     userName: typeof entry?.userName === 'string' ? entry.userName : '',
@@ -49,7 +62,7 @@ export function saveNameMap(entry) {
     autoApply: typeof entry?.autoApply === 'boolean' ? entry.autoApply : true,
   };
   const all = readAll();
-  all[getCharKey()] = normalized;
+  all[getSaveKey()] = normalized;
   writeAll(all);
   return normalized;
 }
@@ -136,7 +149,7 @@ export function createNameDialog() {
         </div>
         <button type="button" class="blue-room-action" data-close>关闭</button>
       </header>
-      <p class="blue-room-names-desc">将小剧场或输入框中的 <code>{{char}}</code> / <code>&lt;char&gt;</code> / <code>char</code> 与 <code>user</code> 替换为指定名称（按当前角色卡单独记忆，留空则不替换）。</p>
+      <p class="blue-room-names-desc">将小剧场或输入框中的 <code>{{char}}</code> / <code>&lt;char&gt;</code> / <code>char</code> 与 <code>user</code> 替换为指定名称（按当前角色卡存档单独记忆，留空则不替换）。</p>
       <label>角色名 (char)
         <input name="charName" type="text" maxlength="80">
       </label>
@@ -174,7 +187,10 @@ export function createNameDialog() {
   function open() {
     const ctx = readContext();
     const current = loadNameMap();
-    cardLabel.textContent = `当前角色卡：${ctx?.name2 || '全局默认'}`;
+    const chatId = getChatId();
+    cardLabel.textContent = chatId
+      ? `当前存档：${ctx?.name2 || '全局'} · ${chatId}`
+      : `当前角色卡：${ctx?.name2 || '全局默认'}`;
     charInput.placeholder = ctx?.name2 ? `当前角色：${ctx.name2}` : '留空不替换 char';
     userInput.placeholder = ctx?.name1 ? `当前用户：${ctx.name1}` : '留空不替换 user';
     charInput.value = current.charName;
