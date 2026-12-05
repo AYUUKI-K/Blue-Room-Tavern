@@ -35,13 +35,22 @@ function attachEntry() {
   return true;
 }
 
-export function activate() {
-  if (menuItem || menuObserver || !document.body) return;
+function attachRepoWhenReady() {
+  if (stopRepo || !document.getElementById('chat')) return Boolean(stopRepo);
   stopRepo = attachRepo(openPanel);
-  stopDrafts = listenForDrafts();
-  if (attachEntry()) return;
+  return true;
+}
+
+export function activate() {
+  if (menuObserver || !document.body) return;
+  stopDrafts ??= listenForDrafts();
+  const hasMenu = Boolean(menuItem) || attachEntry();
+  const hasRepo = attachRepoWhenReady();
+  if (hasMenu && hasRepo) return;
   menuObserver = new MutationObserver(() => {
-    if (attachEntry()) {
+    const menuDone = Boolean(menuItem) || attachEntry();
+    const repoDone = attachRepoWhenReady();
+    if (menuDone && repoDone) {
       menuObserver.disconnect();
       menuObserver = undefined;
     }

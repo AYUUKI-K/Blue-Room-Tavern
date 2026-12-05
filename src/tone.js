@@ -1,4 +1,4 @@
-import { getTavern } from './chat.js';
+import { getTavern, subscribeTavernEvents } from './chat.js';
 
 const WHITE = [255, 255, 255, 1];
 const BLACK = [0, 0, 0, 1];
@@ -415,22 +415,13 @@ export function createFloorToneManager(onStateChange = () => {}) {
   themeObserver.observe(document.body, attrOptions);
   document.addEventListener('click', onStandaloneCaptureClick, true);
 
-  const context = getTavern();
-  const events = context?.eventTypes ?? context?.event_types;
-  const sourceBus = context?.eventSource;
-  const unsubscribe = [];
-  if (sourceBus?.on && events) {
-    const on = (name, handler) => {
-      if (!events[name]) return;
-      sourceBus.on(events[name], handler);
-      unsubscribe.push(() => sourceBus.off?.(events[name], handler));
-    };
-    on('CHAT_CHANGED', restoreAll);
-    on('MESSAGE_DELETED', restoreAll);
-    for (const name of ['MESSAGE_EDITED', 'MESSAGE_UPDATED', 'MESSAGE_SWIPED']) {
-      on(name, id => restoreFloor(Number(id), true));
-    }
-  }
+  const unsubscribeEvents = subscribeTavernEvents({
+    CHAT_CHANGED: restoreAll,
+    MESSAGE_DELETED: restoreAll,
+    MESSAGE_EDITED: id => restoreFloor(Number(id), true),
+    MESSAGE_UPDATED: id => restoreFloor(Number(id), true),
+    MESSAGE_SWIPED: id => restoreFloor(Number(id), true),
+  });
 
   return {
     toggleFloor,
@@ -440,7 +431,7 @@ export function createFloorToneManager(onStateChange = () => {}) {
       cancelAnimationFrame(themeFrame);
       themeObserver.disconnect();
       document.removeEventListener('click', onStandaloneCaptureClick, true);
-      for (const off of unsubscribe) off();
+      unsubscribeEvents();
     },
   };
 }

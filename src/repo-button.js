@@ -1,11 +1,12 @@
-import { getFloorRepoPostId, getTavern } from './chat.js';
+import { FLOOR_SYNC_EVENT, getFloorRepoPostId, subscribeTavernEvents } from './chat.js';
 
 /**
  * Mount compact Repo and Theater-Tone shortcut buttons on eligible mini-theater floor messages.
  */
 export function attachRepoButtons(chat, { onOpenFloor, onToggleTone, isFloorToned }) {
   if (!chat) return { syncToneStates() {}, dispose() {} };
-  let frame;
+  let frame = 0;
+  let delayedTimer = 0;
 
   function syncToneStates() {
     for (const toneButton of chat.querySelectorAll('.blue-room-tone-floor')) {
@@ -54,6 +55,12 @@ export function attachRepoButtons(chat, { onOpenFloor, onToggleTone, isFloorTone
     frame = requestAnimationFrame(addButtons);
   }
 
+  function scheduleDelayed() {
+    scheduleButtons();
+    clearTimeout(delayedTimer);
+    delayedTimer = setTimeout(scheduleButtons, 500);
+  }
+
   function triggerElement(target) {
     const toneBtn = target?.closest?.('.blue-room-tone-floor');
     if (toneBtn) {
@@ -89,16 +96,19 @@ export function attachRepoButtons(chat, { onOpenFloor, onToggleTone, isFloorTone
   });
   observer.observe(chat, { childList: true, subtree: true });
 
-  const context = getTavern();
-  const events = context?.eventTypes ?? context?.event_types;
-  const sourceBus = context?.eventSource;
-  const watchedEvents = ['MESSAGE_SENT', 'CHARACTER_MESSAGE_RENDERED', 'MESSAGE_UPDATED', 'CHAT_CHANGED']
-    .map(name => events?.[name])
-    .filter(Boolean);
-  if (sourceBus) {
-    for (const eventName of watchedEvents) sourceBus.on(eventName, scheduleButtons);
-  }
+  const unsubscribeEvents = subscribeTavernEvents({
+    MESSAGE_SENT: scheduleButtons,
+    MESSAGE_RECEIVED: scheduleDelayed,
+    CHARACTER_MESSAGE_RENDERED: scheduleButtons,
+    GENERATION_ENDED: scheduleDelayed,
+    MESSAGE_UPDATED: scheduleButtons,
+    MESSAGE_EDITED: scheduleButtons,
+    MESSAGE_SWIPED: scheduleButtons,
+    CHAT_CHANGED: scheduleDelayed,
+    APP_READY: scheduleDelayed,
+  });
 
+  window.addEventListener(FLOOR_SYNC_EVENT, scheduleButtons);
   chat.addEventListener('click', click);
   chat.addEventListener('keydown', keydown);
   addButtons();
@@ -107,10 +117,10 @@ export function attachRepoButtons(chat, { onOpenFloor, onToggleTone, isFloorTone
     syncToneStates,
     dispose() {
       observer.disconnect();
-      if (sourceBus) {
-        for (const eventName of watchedEvents) sourceBus.removeListener(eventName, scheduleButtons);
-      }
+      unsubscribeEvents();
+      window.removeEventListener(FLOOR_SYNC_EVENT, scheduleButtons);
       cancelAnimationFrame(frame);
+      clearTimeout(delayedTimer);
       chat.removeEventListener('click', click);
       chat.removeEventListener('keydown', keydown);
       chat.querySelectorAll('.blue-room-repo-floor, .blue-room-tone-floor').forEach(button => button.remove());

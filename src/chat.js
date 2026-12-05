@@ -1,5 +1,6 @@
 const sourceKey = 'blueRoomPostId';
 const lastPostKey = 'blue-room-tavern:last-post-v1';
+export const FLOOR_SYNC_EVENT = 'blue-room:floor-sync';
 const throughText = text => String(text ?? '').replace(/[\u200b\s]+/g, ' ').trim();
 let draft;
 let capturedDraft;
@@ -7,6 +8,52 @@ let capturedDraft;
 export const getTavern = () => globalThis.SillyTavern?.getContext?.();
 export const validPostId = value => typeof value === 'string' &&
   /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(value);
+
+export function notifyFloorSync() {
+  globalThis.window?.dispatchEvent?.(new Event(FLOOR_SYNC_EVENT));
+}
+
+export function subscribeTavernEvents(handlers) {
+  let active = true;
+  let timer = 0;
+  let attachedSource = null;
+  const bound = [];
+
+  function bind() {
+    if (!active) return false;
+    const context = getTavern();
+    const events = context?.eventTypes ?? context?.event_types;
+    const source = context?.eventSource;
+    if (!events || !source?.on) return false;
+    if (attachedSource === source) return true;
+    attachedSource = source;
+    for (const [name, fn] of Object.entries(handlers)) {
+      const eventName = events[name];
+      if (!eventName || typeof fn !== 'function') continue;
+      source.on(eventName, fn);
+      bound.push([source, eventName, fn]);
+    }
+    return true;
+  }
+
+  if (!bind()) {
+    let attempts = 0;
+    const retry = () => {
+      if (!active || bind() || attempts++ >= 40) return;
+      timer = setTimeout(retry, 250);
+    };
+    timer = setTimeout(retry, 250);
+  }
+
+  return () => {
+    active = false;
+    clearTimeout(timer);
+    for (const [source, eventName, fn] of bound) {
+      source.removeListener?.(eventName, fn) ?? source.off?.(eventName, fn);
+    }
+    bound.length = 0;
+  };
+}
 
 export function saveLastPostId(postId) {
   if (!validPostId(postId)) return;
@@ -29,38 +76,39 @@ function chatKey(context) {
 }
 
 export function listenForDrafts() {
-  const context = getTavern();
-  const events = context?.eventTypes ?? context?.event_types;
-  const source = context?.eventSource;
-  if (!events || !source) return () => {};
-
   function beforeSend(type, _options, dryRun) {
     const staged = draft;
     capturedDraft = null;
-    if (!staged || dryRun || type !== 'normal' || staged.chat !== chatKey(getTavern())) return;
+    if (!staged || dryRun || (type && type !== 'normal') || staged.chat !== chatKey(getTavern())) return;
     const input = document.getElementById('send_textarea');
-    if (throughText(input?.value).includes(staged.text)) capturedDraft = staged;
+    const snippet = staged.text.slice(0, 40);
+    if (throughText(input?.value).includes(snippet)) capturedDraft = staged;
   }
 
   function messageSent(index) {
     const current = getTavern();
     const message = current?.chat?.[index];
     if (!draft || !message?.is_user || draft.chat !== chatKey(current)) return;
-    if (capturedDraft !== draft && !throughText(message.mes).includes(draft.text)) return;
+    const snippet = draft.text.slice(0, 40);
+    const recent = Date.now() - draft.ts < 180000;
+    if (capturedDraft !== draft && !throughText(message.mes).includes(snippet) && !recent) return;
     message.extra ??= {};
     message.extra[sourceKey] = draft.postId;
     draft = null;
     capturedDraft = null;
+    notifyFloorSync();
     void current.saveChat?.();
   }
 
-  source.on(events.GENERATION_AFTER_COMMANDS, beforeSend);
-  source.on(events.MESSAGE_SENT, messageSent);
+  const unsubscribe = subscribeTavernEvents({
+    GENERATION_AFTER_COMMANDS: beforeSend,
+    MESSAGE_SENT: messageSent,
+  });
+
   return () => {
     draft = null;
     capturedDraft = null;
-    source.removeListener(events.GENERATION_AFTER_COMMANDS, beforeSend);
-    source.removeListener(events.MESSAGE_SENT, messageSent);
+    unsubscribe();
   };
 }
 
@@ -76,7 +124,7 @@ export async function usePrompt(action, postId, text) {
     const safeText = !prefix && text.trimStart().startsWith('/') ? `\u200b${text}` : text;
     input.value = prefix + safeText;
     input.dispatchEvent(new Event('input', { bubbles: true }));
-    draft = { chat, postId, text: throughText(text) };
+    draft = { chat, postId, text: throughText(text), ts: Date.now() };
     saveLastPostId(postId);
     return () => input.focus();
   }
@@ -99,6 +147,7 @@ export async function usePrompt(action, postId, text) {
   message.extra ??= {};
   message.extra[sourceKey] = postId;
   saveLastPostId(postId);
+  notifyFloorSync();
 
   return () => {
     if (chat !== chatKey(getTavern())) return;
@@ -106,9 +155,12 @@ export async function usePrompt(action, postId, text) {
       try { await context.saveChat?.(); } catch { /* Generation can still use the sent message. */ }
       if (chat !== chatKey(getTavern())) return;
       const existingDraft = input.value;
-      try { await context.executeSlashCommandsWithOptions('/trigger await=true'); }
-      catch { globalThis.toastr?.warning('小剧场已发送，可以在酒馆手动触发生成。'); }
-      finally {
+      try {
+        await context.executeSlashCommandsWithOptions('/trigger await=true');
+        notifyFloorSync();
+      } catch {
+        globalThis.toastr?.warning('小剧场已发送，可以在酒馆手动触发生成。');
+      } finally {
         if (existingDraft && chat === chatKey(getTavern()) && input.value !== existingDraft) {
           input.value = [existingDraft, input.value].filter(Boolean).join('\n\n');
           input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -122,7 +174,7 @@ export function getFloorRepoPostId(index) {
   const context = getTavern();
   const chat = context?.chat;
   const message = chat?.[index];
-  if (!message?.mes?.trim() || message.is_system || message.is_user) return null;
+  if (!message || message.is_system || message.is_user) return null;
   const direct = message.extra?.[sourceKey];
   if (validPostId(direct)) return direct;
   for (let i = index - 1; i >= 0; i--) {
