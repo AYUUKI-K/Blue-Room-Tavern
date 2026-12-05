@@ -90,7 +90,7 @@ export function applyPromptNames(text, overrides = loadNameMap()) {
 /**
  * Apply configured placeholder replacement directly to SillyTavern's chat input box.
  */
-export function applyToInputBox(overrides = loadNameMap()) {
+export function applyToInputBox(overrides = loadNameMap(), onReplace) {
   const input = document.getElementById('send_textarea');
   if (!(input instanceof HTMLTextAreaElement)) {
     globalThis.toastr?.warning?.('找不到酒馆输入框。', '名称替换');
@@ -104,12 +104,14 @@ export function applyToInputBox(overrides = loadNameMap()) {
     globalThis.toastr?.warning?.('请先填写需要替换的角色名或用户名。', '名称替换');
     return false;
   }
-  const result = applyPromptNames(input.value, overrides);
+  const previous = input.value;
+  const result = applyPromptNames(previous, overrides);
   if (!result.changed) {
     globalThis.toastr?.info?.('未在输入框中检测到 char / user 占位符。', '名称替换');
     return false;
   }
   input.value = result.text;
+  onReplace?.(input, previous, overrides);
   input.dispatchEvent(new Event('input', { bubbles: true }));
   globalThis.toastr?.success?.(result.summary.join('，'), '名称替换');
   return true;
@@ -118,7 +120,7 @@ export function applyToInputBox(overrides = loadNameMap()) {
 /**
  * Create the per-character Name Replacement modal dialog.
  */
-export function createNameDialog() {
+export function createNameDialog(onReplace) {
   const dialog = document.createElement('dialog');
   dialog.className = 'blue-room-names';
   dialog.setAttribute('aria-labelledby', 'blue-room-names-title');
@@ -189,7 +191,7 @@ export function createNameDialog() {
   });
   form.querySelector('[data-apply-input]').addEventListener('click', () => {
     const saved = saveNameMap(readFormEntry());
-    if (applyToInputBox(saved)) dialog.close();
+    if (applyToInputBox(saved, onReplace)) dialog.close();
   });
   form.addEventListener('submit', event => {
     event.preventDefault();

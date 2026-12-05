@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { test } from 'node:test';
-import { getFloorRepoPostId, listenForDrafts, readFloor, usePrompt } from '../src/chat.js';
-import { applyPromptNames, loadNameMap, saveNameMap } from '../src/names.js';
+import { getFloorRepoPostId, listenForDrafts, readFloor, recordDraftNameReplacement, usePrompt } from '../src/chat.js';
+import { trackDraftEdit } from '../src/draft.js';
+import { applyPromptNames, applyToInputBox, loadNameMap, saveNameMap } from '../src/names.js';
 
 test('replacements apply once and preserve other macros and tag attributes', () => {
   const source = '<div data-kind="user">{{char}} 遇到 <user>，原始宏 {{getvar::char}}</div>';
@@ -10,12 +11,12 @@ test('replacements apply once and preserve other macros and tag attributes', () 
     '<div data-kind="user">user 遇到 小蓝，原始宏 {{getvar::char}}</div>');
 });
 
-test('draft attribution follows the actual prompt and Repo includes the prompt aliases', async t => {
+function mockChat(t) {
   const source = new EventEmitter();
   const context = {
     chatId: 'first', characterId: 0, characters: [{ avatar: 'alice.png' }],
     name1: 'User profile', name2: 'Character card', chat: [], eventSource: source,
-    eventTypes: { MESSAGE_SENT: 'sent', GENERATION_AFTER_COMMANDS: 'before' },
+    eventTypes: { MESSAGE_SENT: 'sent', GENERATION_AFTER_COMMANDS: 'before', CHAT_CHANGED: 'changed' },
   };
   class Textarea extends EventTarget { value = ''; }
   const input = new Textarea();
@@ -39,6 +40,13 @@ test('draft attribution follows the actual prompt and Repo includes the prompt a
   });
   const stop = listenForDrafts();
   t.after(stop);
+  return { source, context, input };
+}
+
+const id = 'e00b0553-1371-4d71-a5d5-3be33e58e173';
+
+test('draft attribution follows the actual prompt and Repo includes the prompt aliases', async t => {
+  const { source, context, input } = mockChat(t);
   saveNameMap({ userName: 'Alias', charName: '小蓝' });
   context.chatId = 'second';
   assert.equal(loadNameMap().userName, '');
@@ -48,7 +56,6 @@ test('draft attribution follows the actual prompt and Repo includes the prompt a
   assert.equal(loadNameMap().userName, '');
   delete context.groupId;
 
-  const id = 'e00b0553-1371-4d71-a5d5-3be33e58e173';
   await usePrompt('draft', id, '请描述 {{char}} 和 {{user}} 的见面。');
   context.chat.push({ is_user: true, mes: '另一句未使用剧场的聊天。' }, { mes: '无关回应。' });
   source.emit('sent', 0);
@@ -61,4 +68,57 @@ test('draft attribution follows the actual prompt and Repo includes the prompt a
   assert.equal(getFloorRepoPostId(3), id);
   assert.ok(readFloor(3).userNames.includes('Alias'));
   assert.ok(readFloor(3).charNames.includes('小蓝'));
+});
+
+test('local edits keep the draft source through composer clearing and macro rendering', async t => {
+  const { source, context, input } = mockChat(t);
+  input.value = '已有草稿';
+  await usePrompt('draft', id, '这次请描写 {{char}} 和我在车站相遇。');
+  input.selectionStart = input.value.indexOf('车站');
+  input.selectionEnd = input.selectionStart + 2;
+  input.dispatchEvent(new Event('beforeinput'));
+  input.value = input.value.replace('车站', '图书馆');
+  input.dispatchEvent(new Event('input'));
+  source.emit('before', 'normal', {}, false);
+  const renderedPrompt = input.value.replace('{{char}}', '角色');
+  input.value = '';
+  input.dispatchEvent(new Event('input'));
+  context.chat.push({ is_user: true, mes: renderedPrompt }, { mes: '图书馆相遇了。' });
+  source.emit('sent', 0);
+  assert.equal(getFloorRepoPostId(1), id);
+});
+
+test('manual name replacement keeps the source even if every placeholder changes', async t => {
+  const { source, context, input } = mockChat(t);
+  saveNameMap({ charName: '小蓝', userName: 'Ava', autoApply: false });
+  await usePrompt('draft', id, '{{char}} <user>');
+  assert.ok(applyToInputBox(loadNameMap(), recordDraftNameReplacement));
+  assert.equal(input.value, '小蓝 Ava');
+  context.chat.push({ is_user: true, mes: input.value }, { mes: 'Ava 和小蓝。' });
+  source.emit('sent', 0);
+  assert.ok(readFloor(1).userNames.includes('Ava'));
+  assert.ok(readFloor(1).charNames.includes('小蓝'));
+});
+
+test('a full selection replacement removes provenance even with matching punctuation', async t => {
+  const { source, context, input } = mockChat(t);
+  await usePrompt('draft', id, '去站台读一本书。');
+  input.selectionStart = 0;
+  input.selectionEnd = input.value.length;
+  input.dispatchEvent(new Event('beforeinput'));
+  input.value = '明天下雨。';
+  input.dispatchEvent(new Event('input'));
+  source.emit('before', 'normal', {}, false);
+  context.chat.push({ is_user: true, mes: input.value }, { mes: '记得带伞。' });
+  source.emit('sent', 0);
+  assert.equal(getFloorRepoPostId(1), null);
+});
+
+test('edits above or after the prompt do not move the range onto surrounding text', () => {
+  const original = { value: '前言\n剧场提示\n后记', start: 3, end: 7 };
+  const editBefore = trackDraftEdit(original, '新加的前言\n剧场提示\n后记');
+  assert.equal(editBefore.value.slice(editBefore.start, editBefore.end), '剧场提示');
+  const editAfter = trackDraftEdit(editBefore, '新加的前言\n剧场提示\n新的后记');
+  assert.equal(editAfter.value.slice(editAfter.start, editAfter.end), '剧场提示');
+  assert.equal(trackDraftEdit(editAfter, ''), null);
 });

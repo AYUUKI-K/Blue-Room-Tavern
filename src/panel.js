@@ -1,5 +1,5 @@
 import { readTheme } from './theme.js';
-import { getTavern, usePrompt, validPostId } from './chat.js';
+import { getTavern, recordDraftNameReplacement, usePrompt, validPostId } from './chat.js';
 import { checkAndUpdateExtension } from './updates.js';
 import { createNameDialog } from './names.js';
 
@@ -29,7 +29,7 @@ export function createPanel() {
   const namesButton = dialog.querySelector('.blue-room-names-btn');
   const updateButton = dialog.querySelector('.blue-room-update');
   const closeButton = dialog.querySelector('.blue-room-close');
-  const nameDialog = createNameDialog();
+  const nameDialog = createNameDialog(recordDraftNameReplacement);
   dialog.querySelector('a').href = site.href;
   namesButton.addEventListener('click', () => nameDialog.open());
   closeButton.addEventListener('click', () => dialog.close());

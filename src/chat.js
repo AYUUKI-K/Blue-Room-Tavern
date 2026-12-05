@@ -1,11 +1,14 @@
 import { applyPromptNames, loadNameMap } from './names.js';
+import { trackDraftEdit } from './draft.js';
 
 const sourceKey = 'blueRoomPostId';
 export const FLOOR_SYNC_EVENT = 'blue-room:floor-sync';
 const throughText = text => String(text ?? '').replace(/[\u200b\s]+/g, ' ').trim();
 let draft;
 let capturedDraft;
+let removeDraftListeners;
 let directSend = false;
+let directGeneration = false;
 
 export const getTavern = () => globalThis.SillyTavern?.getContext?.();
 export const validPostId = value => typeof value === 'string' &&
@@ -63,25 +66,83 @@ function chatKey(context) {
   return JSON.stringify([context.characterId, context.groupId, id]);
 }
 
+function clearDraft() {
+  removeDraftListeners?.();
+  removeDraftListeners = undefined;
+  draft = null;
+}
+
+function stageDraft(input, data) {
+  clearDraft();
+  draft = { ...data, input, value: input.value };
+  let selection;
+  function rememberSelection() {
+    selection = { value: input.value, start: input.selectionStart, end: input.selectionEnd };
+  }
+  function onEdit() {
+    if (!directGeneration) {
+      const updated = trackDraftEdit(draft, input.value, selection);
+      if (updated) draft = updated;
+      else clearDraft();
+    }
+    selection = null;
+  }
+  input.addEventListener('beforeinput', rememberSelection);
+  input.addEventListener('input', onEdit);
+  removeDraftListeners = () => {
+    input.removeEventListener('beforeinput', rememberSelection);
+    input.removeEventListener('input', onEdit);
+  };
+}
+
+export function recordDraftNameReplacement(input, previous, overrides) {
+  if (draft?.input !== input || draft.chat !== chatKey(getTavern())) return;
+  const staged = trackDraftEdit(draft, previous);
+  if (!staged) {
+    clearDraft();
+    return;
+  }
+  const prefix = applyPromptNames(previous.slice(0, staged.start), overrides).text;
+  const prompt = applyPromptNames(previous.slice(staged.start, staged.end), overrides);
+  const suffix = applyPromptNames(previous.slice(staged.end), overrides).text;
+  if (input.value !== prefix + prompt.text + suffix) return;
+  draft = {
+    ...staged, value: input.value, start: prefix.length, end: prefix.length + prompt.text.length,
+    names: prompt.changed ? overrides : staged.names,
+  };
+}
+
 export function listenForDrafts() {
-  function beforeSend(type, _options, dryRun) {
-    const staged = draft;
+  function beforeSend(type, options, dryRun) {
+    const current = getTavern();
+    if (!draft || directGeneration || dryRun || options?.automatic_trigger ||
+        (type && type !== 'normal') || draft.chat !== chatKey(current)) return;
     capturedDraft = null;
-    if (!staged || dryRun || (type && type !== 'normal') || staged.chat !== chatKey(getTavern())) return;
     const input = document.getElementById('send_textarea');
-    if (throughText(input?.value).includes(staged.text)) capturedDraft = staged;
+    if (input !== draft.input) return;
+    const updated = trackDraftEdit(draft, input.value);
+    if (!updated) {
+      clearDraft();
+      return;
+    }
+    draft = updated;
+    capturedDraft = { index: current.chat.length, source: draft };
   }
 
   function messageSent(index) {
     const current = getTavern();
     const message = current?.chat?.[index];
-    if (directSend || !draft || !message?.is_user || draft.chat !== chatKey(current)) return;
-    if (capturedDraft !== draft && !throughText(message.mes).includes(draft.text)) return;
-    const sourceChat = draft.chat;
+    if (directSend || directGeneration || !message?.is_user) return;
+    const captured = capturedDraft?.index === Number(index) ? capturedDraft.source : null;
+    const staged = captured ?? draft;
+    if (!staged || staged.chat !== chatKey(current)) return;
+    const prompt = throughText(staged.value.slice(staged.start, staged.end));
+    if (!captured && (!prompt || !throughText(message.mes).includes(prompt))) return;
+    const sourceChat = staged.chat;
     message.extra ??= {};
-    message.extra[sourceKey] = draft.postId;
-    if (draft.names) message.extra.blueRoomNames = draft.names;
-    draft = null;
+    message.extra[sourceKey] = staged.postId;
+    if (staged.names) message.extra.blueRoomNames = staged.names;
+    if (draft === staged) clearDraft();
     capturedDraft = null;
     notifyFloorSync();
     // Some hosts emit MESSAGE_SENT while the current chat save is still locked.
@@ -96,12 +157,12 @@ export function listenForDrafts() {
     GENERATION_AFTER_COMMANDS: beforeSend,
     GENERATION_ENDED: () => { capturedDraft = null; },
     GENERATION_STOPPED: () => { capturedDraft = null; },
-    CHAT_CHANGED: () => { capturedDraft = null; },
+    CHAT_CHANGED: () => { clearDraft(); capturedDraft = null; },
     MESSAGE_SENT: messageSent,
   });
 
   return () => {
-    draft = null;
+    clearDraft();
     capturedDraft = null;
     unsubscribe();
   };
@@ -124,8 +185,8 @@ export async function usePrompt(action, postId, rawText) {
     // A public prompt beginning with / is chat text, not a SillyTavern command.
     const safeText = !prefix && text.trimStart().startsWith('/') ? `\u200b${text}` : text;
     input.value = prefix + safeText;
+    stageDraft(input, { chat, postId, start: prefix.length, end: input.value.length, names: text !== rawText ? nameMap : undefined });
     input.dispatchEvent(new Event('input', { bubbles: true }));
-    draft = { chat, postId, text: throughText(text), names: text !== rawText ? nameMap : undefined };
     return () => input.focus();
   }
 
@@ -158,12 +219,14 @@ export async function usePrompt(action, postId, rawText) {
       try { await context.saveChat?.(); } catch { /* Generation can still use the sent message. */ }
       if (chat !== chatKey(getTavern())) return;
       const existingDraft = input.value;
+      directGeneration = true;
       try {
         await context.executeSlashCommandsWithOptions('/trigger await=true');
         notifyFloorSync();
       } catch {
         globalThis.toastr?.warning('小剧场已发送，可以在酒馆手动触发生成。');
       } finally {
+        directGeneration = false;
         if (existingDraft && chat === chatKey(getTavern()) && input.value !== existingDraft) {
           input.value = [existingDraft, input.value].filter(Boolean).join('\n\n');
           input.dispatchEvent(new Event('input', { bubbles: true }));

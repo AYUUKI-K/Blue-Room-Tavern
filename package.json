@@ -1,10 +1,10 @@
 {
   "name": "blue-room-tavern",
-  "version": "0.2.10",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "check": "node --check index.js && node --check src/panel.js && node --check src/theme.js && node --check src/chat.js && node --check src/mask.js && node --check src/names.js && node --check src/tone.js && node --check src/repo-button.js && node --check src/repo-dialog.js && node --check src/repo.js && node --check src/updates.js",
+    "check": "node --check index.js && node --check src/panel.js && node --check src/theme.js && node --check src/chat.js && node --check src/draft.js && node --check src/mask.js && node --check src/names.js && node --check src/tone.js && node --check src/repo-button.js && node --check src/repo-dialog.js && node --check src/repo.js && node --check src/updates.js",
     "test": "node --test"
   }
 }
