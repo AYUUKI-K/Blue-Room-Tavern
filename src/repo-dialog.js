@@ -2,7 +2,7 @@ import { readFloor, validPostId } from './chat.js';
 import { applyRepoMask, hasHtmlMarkup, loadMaskConfig, parseExtraNames, sanitizeConfig, sanitizeRepoHtml, saveMaskConfig } from './mask.js';
 
 const site = 'https://bluethe.cc.cd';
-const maxLength = 20000;
+const maxLength = 35000;
 
 function storyId(value) {
   if (validPostId(value)) return value;
