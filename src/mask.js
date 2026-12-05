@@ -153,12 +153,18 @@ function maskHtmlTextNodes(html, regex, config) {
   }
 
   const doc = new DOMParser().parseFromString(html, 'text/html');
+  for (const element of doc.body.querySelectorAll('[alt], [title], [aria-label], [placeholder]')) {
+    for (const name of ['alt', 'title', 'aria-label', 'placeholder']) {
+      const value = element.getAttribute(name);
+      if (value) element.setAttribute(name, value.replace(regex, match => formatMaskedWord(match, config)));
+    }
+  }
   const walker = doc.createTreeWalker(doc.documentElement, NodeFilter.SHOW_TEXT);
   const textNodes = [];
   let node;
   while ((node = walker.nextNode())) {
     const parent = node.parentElement;
-    if (!parent || ['STYLE', 'SCRIPT', 'TEXTAREA', 'NOSCRIPT'].includes(parent.tagName)) continue;
+    if (!parent || ['STYLE', 'SCRIPT', 'NOSCRIPT'].includes(parent.tagName)) continue;
     textNodes.push(node);
   }
   for (const textNode of textNodes) {

@@ -72,6 +72,10 @@ export async function checkAndUpdateExtension({ moduleUrl, getContext, onStatus 
     if (typeof updated.isUpToDate !== 'boolean') {
       throw new Error('酒馆未返回更新结果，请在扩展管理中确认。');
     }
+    if (!updated.isUpToDate && typeof updated.shortCommitHash === 'string' &&
+        version.currentCommitHash.startsWith(updated.shortCommitHash)) {
+      throw new Error('酒馆尚未拉取新版本，请在扩展管理中重试。');
+    }
 
     const message = '已更新到最新版，正在刷新酒馆…';
     onStatus(message);

@@ -1,11 +1,11 @@
 import { applyPromptNames, loadNameMap } from './names.js';
 
 const sourceKey = 'blueRoomPostId';
-const lastPostKey = 'blue-room-tavern:last-post-v1';
 export const FLOOR_SYNC_EVENT = 'blue-room:floor-sync';
 const throughText = text => String(text ?? '').replace(/[\u200b\s]+/g, ' ').trim();
 let draft;
 let capturedDraft;
+let directSend = false;
 
 export const getTavern = () => globalThis.SillyTavern?.getContext?.();
 export const validPostId = value => typeof value === 'string' &&
@@ -51,24 +51,10 @@ export function subscribeTavernEvents(handlers) {
     active = false;
     clearTimeout(timer);
     for (const [source, eventName, fn] of bound) {
-      source.removeListener?.(eventName, fn) ?? source.off?.(eventName, fn);
+      (source.removeListener ?? source.off)?.call(source, eventName, fn);
     }
     bound.length = 0;
   };
-}
-
-export function saveLastPostId(postId) {
-  if (!validPostId(postId)) return;
-  try { globalThis.localStorage?.setItem(lastPostKey, postId); } catch { /* ignore storage restrictions */ }
-}
-
-export function loadLastPostId() {
-  try {
-    const value = globalThis.localStorage?.getItem(lastPostKey);
-    return validPostId(value) ? value : undefined;
-  } catch {
-    return undefined;
-  }
 }
 
 function chatKey(context) {
@@ -83,27 +69,34 @@ export function listenForDrafts() {
     capturedDraft = null;
     if (!staged || dryRun || (type && type !== 'normal') || staged.chat !== chatKey(getTavern())) return;
     const input = document.getElementById('send_textarea');
-    const snippet = staged.text.slice(0, 40);
-    if (throughText(input?.value).includes(snippet)) capturedDraft = staged;
+    if (throughText(input?.value).includes(staged.text)) capturedDraft = staged;
   }
 
   function messageSent(index) {
     const current = getTavern();
     const message = current?.chat?.[index];
-    if (!draft || !message?.is_user || draft.chat !== chatKey(current)) return;
-    const snippet = draft.text.slice(0, 40);
-    const recent = Date.now() - draft.ts < 180000;
-    if (capturedDraft !== draft && !throughText(message.mes).includes(snippet) && !recent) return;
+    if (directSend || !draft || !message?.is_user || draft.chat !== chatKey(current)) return;
+    if (capturedDraft !== draft && !throughText(message.mes).includes(draft.text)) return;
+    const sourceChat = draft.chat;
     message.extra ??= {};
     message.extra[sourceKey] = draft.postId;
+    if (draft.names) message.extra.blueRoomNames = draft.names;
     draft = null;
     capturedDraft = null;
     notifyFloorSync();
-    void current.saveChat?.();
+    // Some hosts emit MESSAGE_SENT while the current chat save is still locked.
+    setTimeout(async () => {
+      if (chatKey(getTavern()) !== sourceChat) return;
+      try { await current.saveChat?.(); }
+      catch { globalThis.toastr?.warning?.('小剧场来源暂未保存，请稍后重试保存聊天。'); }
+    }, 0);
   }
 
   const unsubscribe = subscribeTavernEvents({
     GENERATION_AFTER_COMMANDS: beforeSend,
+    GENERATION_ENDED: () => { capturedDraft = null; },
+    GENERATION_STOPPED: () => { capturedDraft = null; },
+    CHAT_CHANGED: () => { capturedDraft = null; },
     MESSAGE_SENT: messageSent,
   });
 
@@ -132,8 +125,7 @@ export async function usePrompt(action, postId, rawText) {
     const safeText = !prefix && text.trimStart().startsWith('/') ? `\u200b${text}` : text;
     input.value = prefix + safeText;
     input.dispatchEvent(new Event('input', { bubbles: true }));
-    draft = { chat, postId, text: throughText(text), ts: Date.now() };
-    saveLastPostId(postId);
+    draft = { chat, postId, text: throughText(text), names: text !== rawText ? nameMap : undefined };
     return () => input.focus();
   }
 
@@ -150,11 +142,14 @@ export async function usePrompt(action, postId, rawText) {
   if (typeof sendMessage !== 'function') throw new Error('当前酒馆版本不支持直接发送，可以先放入输入框。');
   if (chat !== chatKey(getTavern())) throw new Error('聊天已切换，请重试。');
   const start = context.chat.length;
-  const message = await sendMessage(text, '') ?? context.chat.slice(start).find(item => item.is_user);
+  directSend = true;
+  let message;
+  try { message = await sendMessage(text, '') ?? context.chat.slice(start).find(item => item.is_user); }
+  finally { directSend = false; }
   if (!message || chat !== chatKey(getTavern())) throw new Error('酒馆没有确认发送，请查看当前聊天。');
   message.extra ??= {};
   message.extra[sourceKey] = postId;
-  saveLastPostId(postId);
+  if (text !== rawText) message.extra.blueRoomNames = nameMap;
   notifyFloorSync();
 
   return () => {
@@ -178,34 +173,34 @@ export async function usePrompt(action, postId, rawText) {
   };
 }
 
-export function getFloorRepoPostId(index) {
-  const context = getTavern();
-  const chat = context?.chat;
+function getFloorSource(chat, index) {
   const message = chat?.[index];
   if (!message || message.is_system || message.is_user) return null;
-  const direct = message.extra?.[sourceKey];
-  if (validPostId(direct)) return direct;
+  if (validPostId(message.extra?.[sourceKey])) return message.extra;
   for (let i = index - 1; i >= 0; i--) {
     const prev = chat[i];
     if (!prev) continue;
     const id = prev.extra?.[sourceKey];
-    if (validPostId(id)) return id;
+    if (validPostId(id)) return prev.extra;
     if (prev.is_user) return null;
   }
   return null;
 }
 
+export function getFloorRepoPostId(index) {
+  return getFloorSource(getTavern()?.chat, index)?.[sourceKey] ?? null;
+}
+
 export function readFloor(index) {
   const context = getTavern();
   const message = context?.chat?.[index];
-  if (!message?.mes?.trim() || message.is_system) return null;
-  const floorPostId = getFloorRepoPostId(index);
-  const postId = floorPostId ?? loadLastPostId();
+  const source = getFloorSource(context?.chat, index);
+  if (!source || !message?.mes?.trim()) return null;
+  const aliases = source.blueRoomNames ?? loadNameMap();
   return {
     text: message.mes,
-    postId,
-    sourceFromFloor: Boolean(floorPostId),
-    userNames: [context.name1, message.is_user ? message.name : null].filter(Boolean),
-    charNames: [context.name2, !message.is_user ? message.name : null].filter(Boolean),
+    postId: source[sourceKey],
+    userNames: [context.name1, aliases?.userName].filter(Boolean),
+    charNames: [context.name2, message.name, aliases?.charName].filter(Boolean),
   };
 }

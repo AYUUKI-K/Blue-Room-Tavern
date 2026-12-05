@@ -16,7 +16,9 @@ export function createPanel() {
       <div class="blue-room-heading"><span>小剧场书库</span><h2 id="blue-room-panel-title">Blue Room</h2></div>
       <button type="button" class="blue-room-action blue-room-names-btn">名称替换</button>
       <button type="button" class="blue-room-action blue-room-update">检查更新</button>
-      <a class="blue-room-action blue-room-external" target="_blank" rel="noopener noreferrer">打开网站 ↗</a>
+      <a class="blue-room-action blue-room-external" target="_blank" rel="noopener noreferrer" aria-label="打开网站">
+        <span class="blue-room-external-label">打开网站</span><span aria-hidden="true">↗</span>
+      </a>
       <button type="button" class="blue-room-action blue-room-close" aria-label="关闭 Blue Room" autofocus>×</button>
     </header>
     <div class="blue-room-status" role="status"></div>
@@ -34,8 +36,7 @@ export function createPanel() {
   updateButton.addEventListener('click', async () => {
     if (updateButton.disabled) return;
     updateButton.disabled = true;
-    const prevLabel = updateButton.textContent;
-    updateButton.textContent = '检查中…';
+    updateButton.setAttribute('aria-busy', 'true');
     const result = await checkAndUpdateExtension({
       moduleUrl: import.meta.url,
       getContext: getTavern,
@@ -46,7 +47,7 @@ export function createPanel() {
     });
     if (!result.updated) {
       updateButton.disabled = false;
-      updateButton.textContent = prevLabel;
+      updateButton.removeAttribute('aria-busy');
       setTimeout(() => {
         if (ready && status.textContent === result.message) status.hidden = true;
       }, 3000);

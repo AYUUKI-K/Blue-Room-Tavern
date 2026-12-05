@@ -16,9 +16,12 @@ function storyId(value) {
 
 function buildRepoSrcDoc(html) {
   const safe = sanitizeRepoHtml(html);
-  return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><style>
+  return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'">
+  <style>
     :root { color-scheme: light dark; }
-    html, body { margin: 0; padding: 10px; font: 14px/1.6 system-ui, -apple-system, sans-serif; word-break: break-word; }
+    body { margin: 0; padding: 10px; font: 14px/1.6 system-ui, -apple-system, sans-serif; overflow-wrap: anywhere; }
+    img, svg { max-width: 100%; }
   </style></head><body>${safe}</body></html>`;
 }
 
@@ -120,6 +123,7 @@ export function createRepoDialog(openReview) {
   let current = null;
   let config = loadMaskConfig();
   let viewMode = 'render';
+  let renderedText = '';
 
   function renderChips() {
     chipsContainer.replaceChildren();
@@ -175,6 +179,10 @@ export function createRepoDialog(openReview) {
     previewTabs.hidden = !isHtml;
     const showRender = isHtml && viewMode === 'render';
     previewFrame.hidden = !showRender;
+    if (showRender && renderedText !== preview.value) {
+      renderedText = preview.value;
+      previewFrame.srcdoc = buildRepoSrcDoc(renderedText);
+    }
     preview.hidden = showRender;
     renderTab.setAttribute('aria-pressed', String(showRender));
     sourceTab.setAttribute('aria-pressed', String(!showRender));
@@ -186,11 +194,6 @@ export function createRepoDialog(openReview) {
     const maskedText = applyRepoMask(current.text, { ...current, extraPending }, config);
     const isHtml = hasHtmlMarkup(maskedText);
     preview.value = maskedText;
-    if (isHtml) {
-      previewFrame.srcdoc = buildRepoSrcDoc(maskedText);
-    } else {
-      previewFrame.removeAttribute('srcdoc');
-    }
     updateVisibility(isHtml);
     const len = maskedText.length;
     countLabel.textContent = `${len} / ${maxLength}`;
@@ -215,9 +218,7 @@ export function createRepoDialog(openReview) {
     config = loadMaskConfig();
     viewMode = 'render';
     source.value = current.postId ? `${site}/post/${current.postId}` : '';
-    sourceHint.textContent = current.postId
-      ? (current.sourceFromFloor ? '已匹配本轮小剧场（可修改）' : '已匹配最近使用的小剧场（可修改）')
-      : '未检测到记录，请粘贴原作链接';
+    sourceHint.textContent = '已匹配本轮小剧场';
     notice.textContent = '';
     hydrateControls();
     renderPreview();
@@ -273,6 +274,7 @@ export function createRepoDialog(openReview) {
     sourceHint.textContent = '';
     preview.value = '';
     previewFrame.removeAttribute('srcdoc');
+    renderedText = '';
     notice.textContent = '';
   });
 

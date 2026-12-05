@@ -7,9 +7,9 @@ function readContext() {
 function getCharKey() {
   const ctx = readContext();
   if (!ctx) return 'global';
+  if (ctx.groupId != null && ctx.groupId !== '') return `group:${ctx.groupId}`;
   const char = ctx.characters?.[ctx.characterId];
   if (char?.avatar) return `char:${char.avatar}`;
-  if (ctx.groupId) return `group:${ctx.groupId}`;
   if (ctx.name2) return `name:${ctx.name2}`;
   return 'global';
 }
@@ -67,42 +67,24 @@ export function saveNameMap(entry) {
   return normalized;
 }
 
-/**
- * Replace {{keyword}}, <keyword>, and standalone keyword placeholders safely.
- */
-export function replacePlaceholder(text, keyword, replacement) {
-  const target = String(replacement ?? '').trim();
-  const source = String(text ?? '');
-  if (!target || !source) return { text: source, changed: false };
-
-  const patterns = [
-    new RegExp(`\\{\\{\\s*${keyword}\\s*\\}\\}`, 'gi'),
-    new RegExp(`<\\s*${keyword}\\s*>`, 'gi'),
-    new RegExp(`(?<![a-zA-Z0-9_-])${keyword}(?![a-zA-Z0-9_-])`, 'gi'),
-  ];
-
-  let next = source;
-  for (const re of patterns) {
-    next = next.replace(re, () => target);
-  }
-  return { text: next, changed: next !== source };
-}
+const placeholders = /\{\{\s*(char|user)\s*\}\}|<\s*(char|user)\s*>|\{\{[\s\S]*?\}\}|<!--[^]*?-->|<\/?[a-z](?:[^<>"']|"[^"]*"|'[^']*')*>|(?<![\w-])(char|user)(?![\w-])/gi;
 
 /**
  * Apply configured char/user name replacements to prompt text.
  */
 export function applyPromptNames(text, overrides = loadNameMap()) {
-  let next = String(text ?? '');
-  const summary = [];
-  const charRes = replacePlaceholder(next, 'char', overrides.charName);
-  next = charRes.text;
-  if (charRes.changed) summary.push(`char → ${overrides.charName.trim()}`);
-
-  const userRes = replacePlaceholder(next, 'user', overrides.userName);
-  next = userRes.text;
-  if (userRes.changed) summary.push(`user → ${overrides.userName.trim()}`);
-
-  return { text: next, changed: summary.length > 0, summary };
+  const source = String(text ?? '');
+  const names = { char: overrides.charName?.trim(), user: overrides.userName?.trim() };
+  const replaced = new Set();
+  const result = source.replace(placeholders, (token, macro, bracket, bare) => {
+    const key = (macro ?? bracket ?? bare)?.toLowerCase();
+    const name = key && names[key];
+    if (!name || name === token) return token;
+    replaced.add(key);
+    return name;
+  });
+  const summary = [...replaced].map(key => `${key} → ${names[key]}`);
+  return { text: result, changed: replaced.size > 0, summary };
 }
 
 /**
