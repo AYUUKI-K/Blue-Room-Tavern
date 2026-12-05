@@ -1,6 +1,8 @@
 import { readTheme } from './theme.js';
+import { usePrompt, validPostId } from './chat.js';
 
 const site = new URL('https://bluethe.cc.cd/');
+const library = new URL('/tavern', site);
 const readyTimeout = 12000;
 
 export function createPanel() {
@@ -25,9 +27,13 @@ export function createPanel() {
 
   let loaded = false;
   let ready = false;
+  let liteReady = false;
+  let pendingRepo;
+  let sending = false;
   let timeout;
   let animationFrame;
   let opener;
+  let afterClose;
   const darkScheme = matchMedia('(prefers-color-scheme: dark)');
   const themeObserver = new MutationObserver(scheduleTheme);
   document.body.append(dialog);
@@ -43,12 +49,47 @@ export function createPanel() {
     animationFrame = requestAnimationFrame(sendTheme);
   }
 
-  function receive(event) {
-    if (event.origin !== site.origin || event.source !== frame.contentWindow || event.data?.type !== 'blue-room:ready') return;
-    ready = true;
-    clearTimeout(timeout);
-    status.hidden = true;
-    sendTheme();
+  function deliverRepo() {
+    if (!liteReady || !pendingRepo) return;
+    frame.contentWindow?.postMessage({ type: 'blue-room:repo-draft', ...pendingRepo }, site.origin);
+    pendingRepo = null;
+  }
+
+  async function receive(event) {
+    if (event.origin !== site.origin || event.source !== frame.contentWindow || !event.data) return;
+    const request = event.data;
+    if (request.type === 'blue-room:ready' || request.type === 'blue-room:lite-ready') {
+      ready = true;
+      clearTimeout(timeout);
+      status.hidden = true;
+      sendTheme();
+      if (request.type === 'blue-room:lite-ready') {
+        liteReady = true;
+        event.source.postMessage({ type: 'blue-room:lite-connected' }, site.origin);
+        deliverRepo();
+      }
+      return;
+    }
+    if (request.type !== 'blue-room:prompt' || !liteReady || !dialog.open || sending ||
+      !['send', 'draft'].includes(request.action) || !Number.isSafeInteger(request.id) ||
+      !validPostId(request.postId) || typeof request.text !== 'string' ||
+      !request.text.trim() || request.text.length > 250000) return;
+
+    sending = true;
+    let error;
+    try {
+      afterClose = await usePrompt(request.action, request.postId, request.text);
+      if (dialog.open) dialog.close();
+      else {
+        afterClose?.();
+        afterClose = undefined;
+      }
+    } catch (cause) {
+      error = cause instanceof Error ? cause.message : '酒馆没有完成操作。';
+    } finally {
+      sending = false;
+      event.source.postMessage({ type: 'blue-room:prompt-result', id: request.id, error }, site.origin);
+    }
   }
 
   function stopTheme() {
@@ -61,7 +102,12 @@ export function createPanel() {
   window.addEventListener('message', receive);
   dialog.addEventListener('close', () => {
     stopTheme();
-    opener?.focus();
+    if (afterClose) {
+      afterClose();
+      afterClose = undefined;
+    } else {
+      opener?.focus();
+    }
   });
   dialog.addEventListener('click', event => {
     if (event.target !== dialog) return;
@@ -70,7 +116,9 @@ export function createPanel() {
   });
 
   return {
-    open() {
+    open(repo) {
+      if (repo) pendingRepo = repo;
+      deliverRepo();
       if (dialog.open) return;
       opener = document.activeElement;
       dialog.showModal();
@@ -83,7 +131,7 @@ export function createPanel() {
       }
       loaded = true;
       status.textContent = '正在连接 Blue Room…';
-      frame.src = site.href;
+      frame.src = library.href;
       timeout = setTimeout(() => {
         if (!ready) status.textContent = '暂未收到网站响应。可以点右上角「打开网站」。';
       }, readyTimeout);

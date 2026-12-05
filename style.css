@@ -67,3 +67,131 @@ dialog.blue-room-panel::backdrop { background: #080e1b80; }
 @media (max-height: 480px) {
   .blue-room-heading span { display: none; }
 }
+.blue-room-repo-floor {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  appearance: none;
+  border: 0;
+  border-radius: 6px;
+  padding: 4px 7px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.blue-room-repo-floor:hover { background: color-mix(in srgb, currentColor 10%, transparent); }
+
+.blue-room-repo {
+  box-sizing: border-box;
+  width: min(540px, calc(100% - 24px));
+  max-height: calc(100% - 24px);
+  margin: auto;
+  padding: 16px;
+  border: 1px solid var(--SmartThemeBorderColor, #627182);
+  border-radius: 16px;
+  background: var(--SmartThemeBlurTintColor, #202733);
+  color: var(--SmartThemeBodyColor, #f1f4f8);
+  backdrop-filter: blur(22px);
+  overflow: auto;
+}
+
+.blue-room-repo::backdrop { background: #101923a8; }
+.blue-room-repo form, .blue-room-repo label { display: grid; gap: 6px; }
+.blue-room-repo form { gap: 12px; }
+.blue-room-repo header, .blue-room-repo footer, .blue-room-repo .blue-room-repo-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.blue-room-repo header { justify-content: space-between; }
+.blue-room-repo footer { justify-content: flex-end; }
+.blue-room-repo :is(input[type=text], select, textarea) {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid var(--SmartThemeBorderColor, #627182);
+  border-radius: 8px;
+  background: var(--SmartThemeChatTintColor, #151923);
+  color: inherit;
+  font: inherit;
+}
+.blue-room-repo textarea { resize: vertical; line-height: 1.55; }
+.blue-room-repo :is(h2, p) { margin: 0; }
+.blue-room-repo p:empty { display: none; }
+.blue-room-repo [hidden] { display: none !important; }
+
+.blue-room-mask-options {
+  display: grid;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--SmartThemeBorderColor, #627182);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--SmartThemeChatTintColor, #151923) 65%, transparent);
+}
+.blue-room-mask-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.blue-room-mask-grid,
+.blue-room-mask-conditional {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.blue-room-mask-extra { display: grid; gap: 8px; }
+.blue-room-mask-add {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+.blue-room-mask-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.blue-room-mask-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border: 1px solid var(--SmartThemeBorderColor, #627182);
+  border-radius: 999px;
+  background: var(--SmartThemeChatTintColor, #151923);
+  font-size: 12px;
+}
+.blue-room-mask-chip-remove {
+  appearance: none;
+  border: 0;
+  padding: 0 2px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.75;
+}
+.blue-room-mask-chip-remove:hover { opacity: 1; }
+.blue-room-preview-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.blue-room-preview-head small { opacity: 0.75; font-size: 12px; }
+
+@media (max-width: 480px) {
+  .blue-room-mask-grid,
+  .blue-room-mask-conditional {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (pointer: coarse) {
+  .blue-room-repo-floor { min-height: 32px; min-width: 44px; }
+  .blue-room-repo :is(button, .blue-room-repo-toggle) { min-height: 44px; }
+  .blue-room-mask-chip-remove { min-height: 28px; min-width: 24px; }
+}

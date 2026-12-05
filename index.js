@@ -1,8 +1,17 @@
 import { createPanel } from './src/panel.js';
+import { listenForDrafts } from './src/chat.js';
+import { attachRepo } from './src/repo.js';
 
 let panel;
 let menuItem;
 let menuObserver;
+let stopRepo;
+let stopDrafts;
+
+function openPanel(repo) {
+  panel ??= createPanel();
+  panel.open(repo);
+}
 
 function attachEntry() {
   const menu = document.getElementById('extensionsMenu') ?? document.getElementById('extensions_settings2');
@@ -14,16 +23,16 @@ function attachEntry() {
   icon.className = 'fa-solid fa-book-open';
   icon.setAttribute('aria-hidden', 'true');
   menuItem.append(icon, document.createTextNode(' Blue Room 小剧场'));
-  menuItem.addEventListener('click', () => {
-    panel ??= createPanel();
-    panel.open();
-  });
+  menuItem.addEventListener('click', () => openPanel());
   menu.append(menuItem);
   return true;
 }
 
 export function activate() {
-  if (menuItem || menuObserver || !document.body || attachEntry()) return;
+  if (menuItem || menuObserver || !document.body) return;
+  stopRepo = attachRepo(openPanel);
+  stopDrafts = listenForDrafts();
+  if (attachEntry()) return;
   menuObserver = new MutationObserver(() => {
     if (attachEntry()) {
       menuObserver.disconnect();
@@ -34,6 +43,10 @@ export function activate() {
 }
 
 export function deactivate() {
+  stopRepo?.();
+  stopDrafts?.();
+  stopRepo = undefined;
+  stopDrafts = undefined;
   menuObserver?.disconnect();
   menuObserver = undefined;
   menuItem?.remove();
