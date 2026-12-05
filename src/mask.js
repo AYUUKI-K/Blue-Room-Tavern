@@ -21,6 +21,8 @@ const DEFAULT_CONFIG = {
   extraNames: [],
 };
 
+const HTML_MARKUP_RE = /<(?:style|div|span|section|article|table|p|h[1-6]|header|footer|main|details|summary|blockquote|ul|ol|li|hr|br|img|svg)\b[^>]*>/i;
+
 function firstGrapheme(value, fallback = '█') {
   const trimmed = String(value ?? '').trim();
   const chars = Array.from(trimmed);
@@ -37,6 +39,25 @@ function dedupeStrings(items) {
     result.push(trimmed);
   }
   return result;
+}
+
+/**
+ * Detect whether a floor message contains HTML/CSS markup for styled Repo cards.
+ */
+export function hasHtmlMarkup(text) {
+  return HTML_MARKUP_RE.test(String(text ?? ''));
+}
+
+/**
+ * Strip dangerous tags, event handlers, and javascript: URLs from Repo HTML.
+ */
+export function sanitizeRepoHtml(html) {
+  let clean = String(html ?? '');
+  clean = clean.replace(/<\s*(script|iframe|object|embed|form|meta|link|base)\b[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, '');
+  clean = clean.replace(/<\s*(script|iframe|object|embed|form|meta|link|base)\b[^>]*\/?>/gi, '');
+  clean = clean.replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+  clean = clean.replace(/(href|src|action|formaction|xlink:href)\s*=\s*(["'])\s*javascript:[\s\S]*?\2/gi, '$1=$2#$2');
+  return clean.trim();
 }
 
 /**
@@ -117,21 +138,57 @@ export function formatMaskedWord(word, config) {
   return `${chars[0]}${ch.repeat(chars.length - 2)}${chars[chars.length - 1]}`;
 }
 
+function maskHtmlTextNodes(html, regex, config) {
+  if (typeof DOMParser === 'undefined' || typeof NodeFilter === 'undefined') {
+    return html.replace(/(<style\b[^>]*>[\s\S]*?<\/style>|<script\b[^>]*>[\s\S]*?<\/script>|<[^>]+>)|([^<]+)/gi, (whole, skip, text) =>
+      skip ? skip : text.replace(regex, match => formatMaskedWord(match, config)));
+  }
+
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const walker = doc.createTreeWalker(doc.documentElement, NodeFilter.SHOW_TEXT);
+  const textNodes = [];
+  let node;
+  while ((node = walker.nextNode())) {
+    const parent = node.parentElement;
+    if (!parent || ['STYLE', 'SCRIPT', 'TEXTAREA', 'NOSCRIPT'].includes(parent.tagName)) continue;
+    textNodes.push(node);
+  }
+  for (const textNode of textNodes) {
+    const value = textNode.nodeValue ?? '';
+    if (!value) continue;
+    regex.lastIndex = 0;
+    if (!regex.test(value)) continue;
+    regex.lastIndex = 0;
+    textNode.nodeValue = value.replace(regex, match => formatMaskedWord(match, config));
+  }
+  const headStyles = [...doc.head.querySelectorAll('style')].map(el => el.outerHTML).join('\n');
+  return [headStyles, doc.body.innerHTML].filter(Boolean).join('\n');
+}
+
 /**
- * Apply plain-text name masking for Repo previews using longest-first regex matching.
+ * Apply name masking for Repo previews while preserving HTML/CSS tags and styles.
  */
-export function applyRepoMask(text, { userNames = [], charNames = [] } = {}, config = DEFAULT_CONFIG) {
+export function applyRepoMask(text, { userNames = [], charNames = [], extraPending = [] } = {}, config = DEFAULT_CONFIG) {
+  const sourceText = String(text ?? '');
+  const isHtml = hasHtmlMarkup(sourceText);
+  const baseText = isHtml ? sanitizeRepoHtml(sourceText) : sourceText;
+
   const normalized = sanitizeConfig(config);
-  if (!normalized.enabled) return text;
+  if (!normalized.enabled) return baseText;
 
   const targets = [];
   if (normalized.maskUser) targets.push(...userNames);
   if (normalized.maskChar) targets.push(...charNames);
-  targets.push(...normalized.extraNames);
+  targets.push(...normalized.extraNames, ...extraPending);
 
   const unique = dedupeStrings(targets).sort((a, b) => Array.from(b).length - Array.from(a).length || b.length - a.length);
-  if (!unique.length) return text;
+  if (!unique.length) return baseText;
 
   const pattern = unique.map(name => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
-  return String(text ?? '').replace(new RegExp(pattern, 'giu'), match => formatMaskedWord(match, normalized));
+  const regex = new RegExp(pattern, 'giu');
+
+  if (isHtml) {
+    return maskHtmlTextNodes(baseText, regex, normalized);
+  }
+  return baseText.replace(regex, match => formatMaskedWord(match, normalized));
 }

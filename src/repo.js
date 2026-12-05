@@ -1,8 +1,8 @@
 import { readFloor, validPostId } from './chat.js';
-import { applyRepoMask, loadMaskConfig, parseExtraNames, sanitizeConfig, saveMaskConfig } from './mask.js';
+import { applyRepoMask, hasHtmlMarkup, loadMaskConfig, parseExtraNames, sanitizeConfig, sanitizeRepoHtml, saveMaskConfig } from './mask.js';
 
 const site = 'https://bluethe.cc.cd';
-const maxLength = 8000;
+const maxLength = 20000;
 
 function storyId(value) {
   if (validPostId(value)) return value;
@@ -12,6 +12,14 @@ function storyId(value) {
     if (url.origin === site && validPostId(id)) return id;
   } catch { /* An incomplete link stays invalid. */ }
   return '';
+}
+
+function buildRepoSrcDoc(html) {
+  const safe = sanitizeRepoHtml(html);
+  return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><style>
+    :root { color-scheme: light dark; }
+    html, body { margin: 0; padding: 10px; font: 14px/1.6 system-ui, -apple-system, sans-serif; word-break: break-word; }
+  </style></head><body>${safe}</body></html>`;
 }
 
 export function attachRepo(openReview) {
@@ -24,7 +32,10 @@ export function attachRepo(openReview) {
   dialog.innerHTML = `
     <form>
       <header><h2 id="blue-room-repo-title">分享这层楼</h2><button type="button" class="blue-room-action" data-close>关闭</button></header>
-      <label data-source>原作链接 <input name="source" type="text" placeholder="https://bluethe.cc.cd/post/…" maxlength="220"></label>
+      <label data-source>
+        <span class="blue-room-preview-head">原作链接 <small data-source-hint></small></span>
+        <input name="source" type="text" placeholder="https://bluethe.cc.cd/post/…" maxlength="220">
+      </label>
       <label class="blue-room-repo-toggle"><input name="enabled" type="checkbox" checked> 启用打码</label>
       <div class="blue-room-mask-options">
         <div class="blue-room-mask-checks">
@@ -66,10 +77,17 @@ export function attachRepo(openReview) {
           <div class="blue-room-mask-chips" aria-label="已添加的手动屏蔽词"></div>
         </div>
       </div>
-      <label>
-        <span class="blue-room-preview-head">分享预览 <small data-count></small></span>
+      <div class="blue-room-preview-block">
+        <div class="blue-room-preview-head">
+          <span>分享预览 <small data-count></small></span>
+          <div class="blue-room-repo-preview-tabs" hidden>
+            <button type="button" class="blue-room-repo-tab" data-preview-mode="render" aria-pressed="true">渲染预览</button>
+            <button type="button" class="blue-room-repo-tab" data-preview-mode="source" aria-pressed="false">源码</button>
+          </div>
+        </div>
+        <iframe class="blue-room-repo-iframe" sandbox="" title="CSS Repo 渲染预览" hidden></iframe>
         <textarea name="preview" rows="7" readonly></textarea>
-      </label>
+      </div>
       <p role="status"></p>
       <footer><button type="submit" class="blue-room-action">去确认 Repo</button></footer>
     </form>`;
@@ -77,6 +95,7 @@ export function attachRepo(openReview) {
 
   const form = dialog.querySelector('form');
   const source = form.elements.namedItem('source');
+  const sourceHint = form.querySelector('[data-source-hint]');
   const enabled = form.elements.namedItem('enabled');
   const maskUser = form.elements.namedItem('maskUser');
   const maskChar = form.elements.namedItem('maskChar');
@@ -86,6 +105,10 @@ export function attachRepo(openReview) {
   const fixedText = form.elements.namedItem('fixedText');
   const extraInput = form.elements.namedItem('extraInput');
   const preview = form.elements.namedItem('preview');
+  const previewFrame = form.querySelector('.blue-room-repo-iframe');
+  const previewTabs = form.querySelector('.blue-room-repo-preview-tabs');
+  const renderTab = form.querySelector('[data-preview-mode="render"]');
+  const sourceTab = form.querySelector('[data-preview-mode="source"]');
   const maskOptions = form.querySelector('.blue-room-mask-options');
   const styleRow = style.closest('label');
   const customCharRow = form.querySelector('[data-field="customChar"]');
@@ -96,6 +119,7 @@ export function attachRepo(openReview) {
 
   let current = null;
   let config = loadMaskConfig();
+  let viewMode = 'render';
 
   function renderChips() {
     chipsContainer.replaceChildren();
@@ -141,19 +165,34 @@ export function attachRepo(openReview) {
     }));
   }
 
-  function updateVisibility() {
+  function updateVisibility(isHtml) {
     maskOptions.hidden = !config.enabled;
     const isFixed = config.mode === 'fixed';
     styleRow.hidden = isFixed;
     fixedTextRow.hidden = !isFixed;
     customCharRow.hidden = isFixed || config.style !== 'custom';
+
+    previewTabs.hidden = !isHtml;
+    const showRender = isHtml && viewMode === 'render';
+    previewFrame.hidden = !showRender;
+    preview.hidden = showRender;
+    renderTab.setAttribute('aria-pressed', String(showRender));
+    sourceTab.setAttribute('aria-pressed', String(!showRender));
   }
 
   function renderPreview() {
-    updateVisibility();
     if (!current) return;
-    preview.value = applyRepoMask(current.text, current, config);
-    const len = preview.value.length;
+    const extraPending = parseExtraNames(extraInput.value);
+    const maskedText = applyRepoMask(current.text, { ...current, extraPending }, config);
+    const isHtml = hasHtmlMarkup(maskedText);
+    preview.value = maskedText;
+    if (isHtml) {
+      previewFrame.srcdoc = buildRepoSrcDoc(maskedText);
+    } else {
+      previewFrame.removeAttribute('srcdoc');
+    }
+    updateVisibility(isHtml);
+    const len = maskedText.length;
     countLabel.textContent = `${len} / ${maxLength}`;
     notice.textContent = len > maxLength ? `这一层超过 ${maxLength} 字，暂时无法分享。` : '';
   }
@@ -174,7 +213,11 @@ export function attachRepo(openReview) {
     current = readFloor(index);
     if (!current) return;
     config = loadMaskConfig();
+    viewMode = 'render';
     source.value = current.postId ? `${site}/post/${current.postId}` : '';
+    sourceHint.textContent = current.postId
+      ? (current.sourceFromFloor ? '已匹配本轮小剧场（可修改）' : '已匹配最近使用的小剧场（可修改）')
+      : '未检测到记录，请粘贴原作链接';
     notice.textContent = '';
     hydrateControls();
     renderPreview();
@@ -190,20 +233,22 @@ export function attachRepo(openReview) {
   function addButtons() {
     for (const floor of chat.querySelectorAll('.mes[mesid] .mes_buttons')) {
       if (floor.querySelector('.blue-room-repo-floor')) continue;
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'blue-room-repo-floor';
-      button.title = '把本楼层作为 Repo 发给原作者';
-      const icon = document.createElement('i');
-      icon.className = 'fa-solid fa-paper-plane';
-      icon.setAttribute('aria-hidden', 'true');
-      button.append(icon, document.createTextNode(' Repo'));
+      const button = document.createElement('div');
+      button.setAttribute('role', 'button');
+      button.tabIndex = 0;
+      button.className = 'mes_button blue-room-repo-floor fa-solid fa-paper-plane interactable';
+      button.title = '一键 Repo 到 Blue Room';
+      button.setAttribute('aria-label', '一键 Repo 到 Blue Room');
       floor.append(button);
     }
   }
 
   form.addEventListener('input', event => {
-    if (event.target === source || event.target === extraInput) return;
+    if (event.target === source) return;
+    if (event.target === extraInput) {
+      renderPreview();
+      return;
+    }
     syncConfigFromForm();
     renderPreview();
   });
@@ -212,6 +257,13 @@ export function attachRepo(openReview) {
     if (event.target === source || event.target === extraInput) return;
     syncConfigFromForm();
     renderPreview();
+  });
+
+  previewTabs.addEventListener('click', event => {
+    const btn = event.target.closest?.('[data-preview-mode]');
+    if (!btn) return;
+    viewMode = btn.dataset.previewMode === 'source' ? 'source' : 'render';
+    updateVisibility(hasHtmlMarkup(preview.value));
   });
 
   form.querySelector('[data-add-extra]').addEventListener('click', addExtraWords);
@@ -237,7 +289,9 @@ export function attachRepo(openReview) {
   dialog.addEventListener('close', () => {
     current = null;
     source.value = '';
+    sourceHint.textContent = '';
     preview.value = '';
+    previewFrame.removeAttribute('srcdoc');
     notice.textContent = '';
   });
 
@@ -251,12 +305,22 @@ export function attachRepo(openReview) {
       return;
     }
     if (!preview.value.trim() || preview.value.length > maxLength) return;
-    const repo = { postId, text: preview.value, masked: config.enabled };
+    const isHtml = hasHtmlMarkup(preview.value);
+    const repo = { postId, text: preview.value, masked: config.enabled, isHtml };
     dialog.close();
     openReview(repo);
   });
 
   chat.addEventListener('click', click);
+  chat.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    const button = event.target.closest?.('.blue-room-repo-floor');
+    const message = button?.closest('.mes[mesid]');
+    if (!message) return;
+    event.preventDefault();
+    open(Number(message.getAttribute('mesid')));
+  });
+
   const observer = new MutationObserver(records => {
     if (!records.some(record => [...record.addedNodes].some(node =>
       node instanceof Element && (node.matches('.mes, .mes_buttons') || node.querySelector('.mes_buttons'))))) return;

@@ -127,6 +127,7 @@ export function createPanel() {
       darkScheme.addEventListener('change', scheduleTheme);
       if (loaded) {
         sendTheme();
+        if (liteReady) frame.contentWindow?.postMessage({ type: 'blue-room:panel-open' }, site.origin);
         return;
       }
       loaded = true;

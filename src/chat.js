@@ -1,4 +1,5 @@
 const sourceKey = 'blueRoomPostId';
+const lastPostKey = 'blue-room-tavern:last-post-v1';
 const throughText = text => String(text ?? '').replace(/[\u200b\s]+/g, ' ').trim();
 let draft;
 let capturedDraft;
@@ -6,6 +7,20 @@ let capturedDraft;
 export const getTavern = () => globalThis.SillyTavern?.getContext?.();
 export const validPostId = value => typeof value === 'string' &&
   /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(value);
+
+export function saveLastPostId(postId) {
+  if (!validPostId(postId)) return;
+  try { globalThis.localStorage?.setItem(lastPostKey, postId); } catch { /* ignore storage restrictions */ }
+}
+
+export function loadLastPostId() {
+  try {
+    const value = globalThis.localStorage?.getItem(lastPostKey);
+    return validPostId(value) ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 function chatKey(context) {
   const id = context?.getCurrentChatId?.() ?? context?.chatId;
@@ -61,6 +76,7 @@ export async function usePrompt(action, postId, text) {
     input.value = prefix + safeText;
     input.dispatchEvent(new Event('input', { bubbles: true }));
     draft = { chat, postId, text: throughText(text) };
+    saveLastPostId(postId);
     return () => input.focus();
   }
 
@@ -81,6 +97,7 @@ export async function usePrompt(action, postId, text) {
   if (!message || chat !== chatKey(getTavern())) throw new Error('酒馆没有确认发送，请查看当前聊天。');
   message.extra ??= {};
   message.extra[sourceKey] = postId;
+  saveLastPostId(postId);
 
   return () => {
     if (chat !== chatKey(getTavern())) return;
@@ -105,13 +122,20 @@ export function readFloor(index) {
   const message = context?.chat?.[index];
   if (!message?.mes?.trim() || message.is_system) return null;
   let postId;
+  let sourceFromFloor = false;
   for (let i = index; i >= 0; i--) {
     const id = context.chat[i]?.extra?.[sourceKey];
-    if (validPostId(id)) { postId = id; break; }
+    if (validPostId(id)) {
+      postId = id;
+      sourceFromFloor = true;
+      break;
+    }
   }
+  if (!postId) postId = loadLastPostId();
   return {
     text: message.mes,
     postId,
+    sourceFromFloor,
     userNames: [context.name1, message.is_user ? message.name : null].filter(Boolean),
     charNames: [context.name2, !message.is_user ? message.name : null].filter(Boolean),
   };
