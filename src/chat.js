@@ -9,6 +9,18 @@ let capturedDraft;
 let removeDraftListeners;
 let directSend = false;
 let directGeneration = false;
+let cachedSendMessageAsUserPromise;
+
+async function resolveSendMessageAsUser(context) {
+  if (typeof context?.sendMessageAsUser === 'function') return context.sendMessageAsUser;
+  cachedSendMessageAsUserPromise ??= import(new URL('./script.js', document.baseURI).href)
+    .then(mod => mod.sendMessageAsUser)
+    .catch(err => {
+      cachedSendMessageAsUserPromise = undefined;
+      throw err;
+    });
+  return cachedSendMessageAsUserPromise;
+}
 
 export const getTavern = () => globalThis.SillyTavern?.getContext?.();
 export const validPostId = value => typeof value === 'string' &&
@@ -198,8 +210,7 @@ export async function usePrompt(action, postId, rawText) {
     throw new Error('当前酒馆版本不支持直接发送，可以先放入输入框。');
   }
 
-  const sendMessage = context.sendMessageAsUser ??
-    (await import(new URL('./script.js', document.baseURI).href)).sendMessageAsUser;
+  const sendMessage = await resolveSendMessageAsUser(context);
   if (typeof sendMessage !== 'function') throw new Error('当前酒馆版本不支持直接发送，可以先放入输入框。');
   if (chat !== chatKey(getTavern())) throw new Error('聊天已切换，请重试。');
   const start = context.chat.length;
@@ -216,8 +227,6 @@ export async function usePrompt(action, postId, rawText) {
   return () => {
     if (chat !== chatKey(getTavern())) return;
     void (async () => {
-      try { await context.saveChat?.(); } catch { /* Generation can still use the sent message. */ }
-      if (chat !== chatKey(getTavern())) return;
       const existingDraft = input.value;
       directGeneration = true;
       try {
@@ -231,6 +240,7 @@ export async function usePrompt(action, postId, rawText) {
           input.value = [existingDraft, input.value].filter(Boolean).join('\n\n');
           input.dispatchEvent(new Event('input', { bubbles: true }));
         }
+        try { await context.saveChat?.(); } catch { /* Best-effort persistence after triggering generation. */ }
       }
     })();
   };
