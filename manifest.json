@@ -4,7 +4,7 @@
   "js": "index.js",
   "css": "style.css",
   "author": "AYUUKI-K",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "homePage": "https://github.com/AYUUKI-K/Blue-Room-Tavern",
   "auto_update": false,
   "hooks": {

@@ -9,32 +9,43 @@ const readyTimeout = 12000;
 
 export function createPanel() {
   const dialog = document.createElement('dialog');
-  dialog.className = 'blue-room-panel';
+  dialog.className = 'blue-room-shell blue-room-panel';
   dialog.setAttribute('aria-labelledby', 'blue-room-panel-title');
   dialog.innerHTML = `
     <header class="blue-room-bar">
-      <div class="blue-room-heading"><span>小剧场书库</span><h2 id="blue-room-panel-title">Blue Room</h2></div>
-      <button type="button" class="blue-room-action blue-room-names-btn">名称替换</button>
-      <button type="button" class="blue-room-action blue-room-update">检查更新</button>
-      <a class="blue-room-action blue-room-external" target="_blank" rel="noopener noreferrer" aria-label="打开网站">
-        <span class="blue-room-external-label">打开网站</span><span aria-hidden="true">↗</span>
-      </a>
+      <div class="blue-room-heading"><h2 id="blue-room-panel-title">Blue Room</h2><span>小剧场书库</span></div>
+      <details class="blue-room-tools">
+        <summary class="blue-room-action"><i class="fa-solid fa-sliders" aria-hidden="true"></i> 工具</summary>
+        <div class="blue-room-tool-menu">
+          <button type="button" class="blue-room-action blue-room-names-btn"><i class="fa-solid fa-pen" aria-hidden="true"></i> 名称替换</button>
+          <button type="button" class="blue-room-action blue-room-update"><i class="fa-solid fa-rotate" aria-hidden="true"></i> 检查更新</button>
+          <a class="blue-room-action" target="_blank" rel="noopener noreferrer"><i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i> 打开网站</a>
+        </div>
+      </details>
       <button type="button" class="blue-room-action blue-room-close" aria-label="关闭 Blue Room" autofocus>×</button>
     </header>
     <div class="blue-room-status" role="status"></div>
     <iframe class="blue-room-frame" title="Blue Room 小剧场书库"></iframe>
   `;
   const frame = dialog.querySelector('iframe');
+  const tools = dialog.querySelector('.blue-room-tools');
   const status = dialog.querySelector('.blue-room-status');
   const namesButton = dialog.querySelector('.blue-room-names-btn');
   const updateButton = dialog.querySelector('.blue-room-update');
   const closeButton = dialog.querySelector('.blue-room-close');
-  const nameDialog = createNameDialog(recordDraftNameReplacement);
+  let nameDialog;
   dialog.querySelector('a').href = site.href;
-  namesButton.addEventListener('click', () => nameDialog.open());
+  namesButton.addEventListener('click', () => {
+    tools.open = false;
+    tools.querySelector('summary').focus();
+    nameDialog ??= createNameDialog(recordDraftNameReplacement);
+    nameDialog.open();
+  });
   closeButton.addEventListener('click', () => dialog.close());
   updateButton.addEventListener('click', async () => {
     if (updateButton.disabled) return;
+    tools.open = false;
+    tools.querySelector('summary').focus();
     updateButton.disabled = true;
     updateButton.setAttribute('aria-busy', 'true');
     const result = await checkAndUpdateExtension({
@@ -65,6 +76,7 @@ export function createPanel() {
   let sending = false;
   let timeout;
   let animationFrame;
+  let lastTheme;
   let opener;
   let afterClose;
   const darkScheme = matchMedia('(prefers-color-scheme: dark)');
@@ -74,12 +86,17 @@ export function createPanel() {
   function sendTheme() {
     if (!dialog.open || !loaded) return;
     const theme = readTheme(dialog);
+    if (theme === lastTheme) return;
+    lastTheme = theme;
     frame.contentWindow?.postMessage({ type: 'blue-room:theme', ...theme }, site.origin);
   }
 
   function scheduleTheme() {
-    cancelAnimationFrame(animationFrame);
-    animationFrame = requestAnimationFrame(sendTheme);
+    if (animationFrame !== undefined) return;
+    animationFrame = requestAnimationFrame(() => {
+      animationFrame = undefined;
+      sendTheme();
+    });
   }
 
   function deliverRepo() {
@@ -103,6 +120,7 @@ export function createPanel() {
     if (event.origin !== site.origin || event.source !== frame.contentWindow || !event.data) return;
     const request = event.data;
     if (request.type === 'blue-room:ready' || request.type === 'blue-room:lite-ready') {
+      lastTheme = undefined;
       sendTheme();
       if (request.type === 'blue-room:lite-ready') {
         ready = true;
@@ -150,15 +168,18 @@ export function createPanel() {
     themeObserver.disconnect();
     darkScheme.removeEventListener('change', scheduleTheme);
     cancelAnimationFrame(animationFrame);
+    animationFrame = undefined;
   }
 
   frame.addEventListener('load', () => {
+    lastTheme = undefined;
     sendTheme();
     if (supportsRepoAck) waitForLibrary();
     frame.contentWindow?.postMessage({ type: 'blue-room:ping' }, site.origin);
   });
   window.addEventListener('message', receive);
   dialog.addEventListener('close', () => {
+    tools.open = false;
     stopTheme();
     if (afterClose) {
       afterClose();
@@ -168,9 +189,16 @@ export function createPanel() {
     }
   });
   dialog.addEventListener('click', event => {
+    if (!tools.contains(event.target)) tools.open = false;
     if (event.target !== dialog) return;
     const box = dialog.getBoundingClientRect();
     if (event.clientX < box.left || event.clientX >= box.right || event.clientY < box.top || event.clientY >= box.bottom) dialog.close();
+  });
+  dialog.addEventListener('cancel', event => {
+    if (!tools.open) return;
+    event.preventDefault();
+    tools.open = false;
+    tools.querySelector('summary').focus();
   });
 
   return {
@@ -203,7 +231,7 @@ export function createPanel() {
     dispose() {
       clearTimeout(timeout);
       stopTheme();
-      nameDialog.dispose();
+      nameDialog?.dispose();
       window.removeEventListener('message', receive);
       if (dialog.open) dialog.close();
       dialog.remove();

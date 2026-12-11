@@ -4,6 +4,9 @@ const variables = {
   border: '--SmartThemeBorderColor',
   accent: '--SmartThemeQuoteColor',
 };
+let lastKey;
+let lastTheme;
+let sampleContext;
 
 export function readTheme(panel) {
   const computed = getComputedStyle(panel);
@@ -11,9 +14,16 @@ export function readTheme(panel) {
   const palette = Object.fromEntries(Object.entries(variables)
     .map(([name, css]) => [name, computed.getPropertyValue(css).trim()])
     .filter(([, value]) => value && CSS.supports('color', value)));
+  const key = JSON.stringify([fallbackDark, palette]);
+  if (key === lastKey) return lastTheme;
 
   // Sample the theme against a solid base so translucent ST palettes stay legible in the frame.
-  const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  if (sampleContext === undefined) {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 1;
+    sampleContext = canvas.getContext('2d', { willReadFrequently: true });
+  }
+  const context = sampleContext;
   if (!context) return { palette, dark: fallbackDark };
 
   function sample(color, base) {
@@ -35,7 +45,9 @@ export function readTheme(panel) {
   } else {
     delete palette.text;
   }
-  return { palette, dark };
+  lastKey = key;
+  lastTheme = { palette, dark };
+  return lastTheme;
 }
 
 function luminance(rgb) {

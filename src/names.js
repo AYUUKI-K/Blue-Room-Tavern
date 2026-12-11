@@ -134,34 +134,36 @@ export function applyToInputBox(overrides = loadNameMap(), onReplace) {
  */
 export function createNameDialog(onReplace) {
   const dialog = document.createElement('dialog');
-  dialog.className = 'blue-room-names';
+  dialog.className = 'blue-room-shell blue-room-dialog blue-room-names';
   dialog.setAttribute('aria-labelledby', 'blue-room-names-title');
   dialog.innerHTML = `
     <form>
-      <header>
-        <div>
+      <header class="blue-room-dialog-header">
+        <div class="blue-room-heading">
           <h2 id="blue-room-names-title">名称替换</h2>
           <small data-card-label></small>
         </div>
-        <button type="button" class="blue-room-action" data-close>关闭</button>
+        <button type="button" class="blue-room-action blue-room-close" data-close aria-label="关闭名称替换">×</button>
       </header>
-      <p class="blue-room-names-desc">将小剧场或输入框中的 <code>{{char}}</code> / <code>&lt;char&gt;</code> / <code>char</code> 与 <code>user</code> 替换为指定名称（按当前角色卡存档单独记忆，留空则不替换）。</p>
-      <label>角色名 (char)
-        <input name="charName" type="text" maxlength="80">
-      </label>
-      <label>用户名 (user)
-        <input name="userName" type="text" maxlength="80">
-      </label>
-      <div class="blue-room-names-quick">
-        <button type="button" class="blue-room-action" data-fill-current>填入当前酒馆名</button>
+      <div class="blue-room-dialog-body">
+        <p class="blue-room-names-desc">按存档保存。留空时保留原名。</p>
+        <div class="blue-room-name-fields">
+          <label><span>角色名 <code>{{char}}</code></span>
+            <input name="charName" type="text" maxlength="80">
+          </label>
+          <label><span>用户名 <code>{{user}}</code></span>
+            <input name="userName" type="text" maxlength="80">
+          </label>
+        </div>
+        <button type="button" class="blue-room-action blue-room-fill-names" data-fill-current>填入当前酒馆名</button>
+        <label class="blue-room-repo-toggle">
+          <input name="autoApply" type="checkbox" checked>
+          发送 / 填入小剧场时自动替换
+        </label>
       </div>
-      <label class="blue-room-repo-toggle">
-        <input name="autoApply" type="checkbox" checked>
-        发送 / 填入小剧场时自动替换
-      </label>
-      <footer>
+      <footer class="blue-room-dialog-footer">
         <button type="button" class="blue-room-action" data-apply-input>替换输入框</button>
-        <button type="submit" class="blue-room-action">保存</button>
+        <button type="submit" class="blue-room-action blue-room-primary">保存</button>
       </footer>
     </form>`;
   document.body.append(dialog);

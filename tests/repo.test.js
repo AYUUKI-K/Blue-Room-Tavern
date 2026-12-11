@@ -44,3 +44,11 @@ test('an unfinished tag inside removed thinking does not erase the visible reply
   const text = '<think>考虑使用 <style> 或 <textarea> 标签</think>\n<p>应当保留的正文</p>';
   assert.equal(filterRepoContent(text).trim(), '<p>应当保留的正文</p>');
 });
+
+test('Repo masks names split across inline tags without matching across paragraphs or breaks', () => {
+  const source = '<p>A<strong>v</strong>a 和 <em>小</em><span>蓝</span></p>' +
+    '<p>A</p><p>va</p><div>A<br>va</div><style>.Ava { display: block }</style>';
+  const masked = applyRepoMask(source, { userNames: ['Ava'], charNames: ['小蓝'] });
+  assert.equal(masked, '<p>███<strong></strong> 和 <em>██</em><span></span></p>' +
+    '<p>A</p><p>va</p><div>A<br>va</div><style>.Ava { display: block }</style>');
+});

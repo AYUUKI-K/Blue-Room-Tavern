@@ -330,8 +330,11 @@ export function createFloorToneManager(onStateChange = () => {}) {
   }
 
   function scheduleTheme() {
-    cancelAnimationFrame(themeFrame);
-    themeFrame = requestAnimationFrame(refreshTheme);
+    if (!toned.size || themeFrame) return;
+    themeFrame = requestAnimationFrame(() => {
+      themeFrame = 0;
+      refreshTheme();
+    });
   }
 
   function onStandaloneCaptureClick(event) {
@@ -397,8 +400,9 @@ export function createFloorToneManager(onStateChange = () => {}) {
 
   function getActiveStandaloneTone(index) {
     const lastIndex = (getTavern()?.chat?.length ?? 0) - 1;
+    if (index < 0 || index !== lastIndex) return null;
     const widget = getStandaloneToneWidget();
-    return index >= 0 && index === lastIndex && widget?.hasAttribute('data-tone') ? widget : null;
+    return widget?.hasAttribute('data-tone') ? widget : null;
   }
 
   function isFloorToned(index) {
@@ -409,15 +413,19 @@ export function createFloorToneManager(onStateChange = () => {}) {
   const attrOptions = { attributes: true, attributeFilter: ['class', 'style'] };
   themeObserver.observe(document.documentElement, attrOptions);
   themeObserver.observe(document.body, attrOptions);
-  let standaloneWidget = getStandaloneToneWidget();
-  const standaloneObserver = new MutationObserver(records => {
+  let standaloneWidget;
+  const toneAttributeObserver = new MutationObserver(onStateChange);
+  function syncStandaloneWidget() {
     const widget = getStandaloneToneWidget();
-    const changed = widget !== standaloneWidget ||
-      records.some(record => record.type === 'attributes' && record.target === widget);
+    if (widget === standaloneWidget) return;
+    toneAttributeObserver.disconnect();
     standaloneWidget = widget;
-    if (changed) onStateChange();
-  });
-  standaloneObserver.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-tone'] });
+    if (widget) toneAttributeObserver.observe(widget, { attributes: true, attributeFilter: ['data-tone'] });
+    onStateChange();
+  }
+  syncStandaloneWidget();
+  const standaloneObserver = new MutationObserver(syncStandaloneWidget);
+  standaloneObserver.observe(document.body, { subtree: true, childList: true });
   document.addEventListener('click', onStandaloneCaptureClick, true);
 
   const unsubscribeEvents = subscribeTavernEvents({
@@ -436,6 +444,7 @@ export function createFloorToneManager(onStateChange = () => {}) {
       cancelAnimationFrame(themeFrame);
       themeObserver.disconnect();
       standaloneObserver.disconnect();
+      toneAttributeObserver.disconnect();
       document.removeEventListener('click', onStandaloneCaptureClick, true);
       unsubscribeEvents();
     },

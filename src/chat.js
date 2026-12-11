@@ -27,6 +27,10 @@ export const getTavern = () => globalThis.SillyTavern?.getContext?.();
 export const validPostId = value => typeof value === 'string' &&
   /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(value);
 
+function hasPendingAttachments() {
+  return Boolean(document.getElementById('file_form_input')?.files?.length);
+}
+
 export function notifyFloorSync() {
   globalThis.window?.dispatchEvent?.(new Event(FLOOR_SYNC_EVENT));
 }
@@ -227,6 +231,8 @@ export async function usePrompt(action, postId, rawText) {
   const sendMessage = await resolveSendMessageAsUser(context);
   if (typeof sendMessage !== 'function') throw new Error('当前酒馆版本不支持直接发送，可以先放入输入框。');
   if (chat !== chatKey(getTavern())) throw new Error('聊天已切换，请重试。');
+  if (directSend || directGeneration) throw new Error('酒馆正在发送小剧场，请稍等。');
+  if (hasPendingAttachments()) throw new Error('输入框里还有待发送附件，请先处理附件，或选择「填入输入框」。');
   const start = context.chat.length;
   directSend = true;
   let message;
@@ -248,6 +254,10 @@ export async function usePrompt(action, postId, rawText) {
           globalThis.toastr?.warning?.('小剧场已写入聊天，来源记录暂未保存。');
         }
         if (chat !== chatKey(getTavern())) return;
+        if (hasPendingAttachments()) {
+          globalThis.toastr?.warning?.('小剧场已写入聊天，附件仍在输入框。请处理附件后手动生成。');
+          return;
+        }
         if (input.value) {
           parked = { text: input.value, staged: draft?.chat === chat ? draft : null, waiting: true };
           parkedDrafts.set(chat, parked);

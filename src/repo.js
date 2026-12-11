@@ -5,11 +5,14 @@ import { createFloorToneManager } from './tone.js';
 export function attachRepo(openReview) {
   const chat = document.getElementById('chat');
   if (!chat) return () => {};
-  const dialog = createRepoDialog(openReview);
+  let dialog;
   let buttons;
   const toneManager = createFloorToneManager(() => buttons?.syncToneStates());
   buttons = attachRepoButtons(chat, {
-    onOpenFloor: dialog.open,
+    onOpenFloor(index) {
+      dialog ??= createRepoDialog(openReview);
+      dialog.open(index);
+    },
     onToggleTone: toneManager.toggleFloor,
     isFloorToned: toneManager.isFloorToned,
   });
@@ -17,6 +20,6 @@ export function attachRepo(openReview) {
   return () => {
     buttons.dispose();
     toneManager.dispose();
-    dialog.dispose();
+    dialog?.dispose();
   };
 }

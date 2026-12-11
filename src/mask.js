@@ -140,35 +140,85 @@ function formatMaskedWord(word, config) {
   return `${chars[0]}${ch.repeat(chars.length - 2)}${chars[chars.length - 1]}`;
 }
 
-function maskHtmlTextNodes(html, regex, config) {
-  if (typeof DOMParser === 'undefined' || typeof NodeFilter === 'undefined') {
-    return html.replace(/(<style\b[^>]*>[\s\S]*?<\/style>|<script\b[^>]*>[\s\S]*?<\/script>|<[^>]+>)|([^<]+)/gi, (whole, skip, text) =>
-      skip ? skip : text.replace(regex, match => formatMaskedWord(match, config)));
+const textBoundaries = new Set('address article aside blockquote br caption dd details dialog div dl dt fieldset figcaption figure footer h1 h2 h3 h4 h5 h6 header hr img input li main menu nav ol p pre section select summary table tbody td th thead tr ul svg text'.split(' '));
+const rawElements = new Set(['style', 'script', 'noscript', 'template']);
+
+function maskTextRun(parts, regex, replace) {
+  if (!parts.length) return;
+  const text = parts.map(part => part.value).join('');
+  let start = 0;
+  let index = 0;
+  let offset = 0;
+  let result = '';
+
+  function advance(to, keep) {
+    while (index < parts.length) {
+      const part = parts[index];
+      const end = start + part.value.length;
+      if (keep) result += part.value.slice(offset, Math.min(to, end) - start);
+      if (to < end) {
+        offset = to - start;
+        return;
+      }
+      part.write(result);
+      start = end;
+      index++;
+      offset = 0;
+      result = '';
+      if (to === end) return;
+    }
   }
 
+  for (const match of text.matchAll(regex)) {
+    advance(match.index, true);
+    result += replace(match[0]);
+    advance(match.index + match[0].length, false);
+  }
+  advance(text.length, true);
+}
+
+function maskHtmlTextNodes(html, regex, config) {
+  const replace = match => formatMaskedWord(match, config);
+  const run = [];
+  function flush(format = replace) {
+    maskTextRun(run, regex, format);
+    run.length = 0;
+  }
+  if (typeof DOMParser === 'undefined') {
+    const tokens = html.match(/<!--[^]*?-->|<(?:style|script|noscript|template)\b[^>]*>[^]*?<\/\s*(?:style|script|noscript|template)\s*>|<\/?[a-z][\w:-]*(?:[^<>"']|"[^"]*"|'[^']*')*>|[^<]+|</gi) ?? [];
+    const escape = { '&': '&amp;', '<': '&lt;', '>': '&gt;' };
+    const mask = word => replace(word).replace(/[&<>]/g, char => escape[char]);
+    for (const [index, value] of tokens.entries()) {
+      const tag = /^<\/?([\w:-]+)/.exec(value)?.[1].toLowerCase();
+      if (textBoundaries.has(tag)) flush(mask);
+      if (!value.startsWith('<') || value === '<') run.push({ value, write: text => { tokens[index] = text; } });
+    }
+    flush(mask);
+    return tokens.join('');
+  }
   const doc = new DOMParser().parseFromString(html, 'text/html');
   for (const element of doc.body.querySelectorAll('[alt], [title], [aria-label], [placeholder]')) {
     for (const name of ['alt', 'title', 'aria-label', 'placeholder']) {
       const value = element.getAttribute(name);
-      if (value) element.setAttribute(name, value.replace(regex, match => formatMaskedWord(match, config)));
+      if (value) element.setAttribute(name, value.replace(regex, replace));
     }
   }
-  const walker = doc.createTreeWalker(doc.documentElement, NodeFilter.SHOW_TEXT);
-  const textNodes = [];
-  let node;
-  while ((node = walker.nextNode())) {
-    const parent = node.parentElement;
-    if (!parent || ['STYLE', 'SCRIPT', 'NOSCRIPT'].includes(parent.tagName)) continue;
-    textNodes.push(node);
+  function visitChildren(parent) {
+    for (const node of parent.childNodes) {
+      if (node.nodeType === 3) {
+        if (node.data) run.push({ value: node.data, write: text => { if (node.data !== text) node.data = text; } });
+        continue;
+      }
+      const tag = node.localName;
+      if (!tag || rawElements.has(tag)) continue;
+      const boundary = textBoundaries.has(tag);
+      if (boundary) flush();
+      visitChildren(node);
+      if (boundary) flush();
+    }
   }
-  for (const textNode of textNodes) {
-    const value = textNode.nodeValue ?? '';
-    if (!value) continue;
-    regex.lastIndex = 0;
-    if (!regex.test(value)) continue;
-    regex.lastIndex = 0;
-    textNode.nodeValue = value.replace(regex, match => formatMaskedWord(match, config));
-  }
+  visitChildren(doc.body);
+  flush();
   const headStyles = [...doc.head.querySelectorAll('style')].map(el => el.outerHTML).join('\n');
   return [headStyles, doc.body.innerHTML].filter(Boolean).join('\n');
 }

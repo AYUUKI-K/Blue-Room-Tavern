@@ -20,12 +20,14 @@ function mockChat(t) {
   };
   class Textarea extends EventTarget { value = ''; }
   const input = new Textarea();
+  const attachments = { files: [] };
+  const elements = { send_textarea: input, file_form_input: attachments };
   const storage = new Map();
   t.mock.method(globalThis, 'setTimeout', callback => { callback(); return 0; });
   const previous = {};
   for (const [key, value] of Object.entries({
     SillyTavern: { getContext: () => context },
-    document: { getElementById: id => id === 'send_textarea' ? input : null },
+    document: { getElementById: id => elements[id] ?? null },
     HTMLTextAreaElement: Textarea,
     localStorage: { getItem: key => storage.get(key), setItem: (key, data) => storage.set(key, data) },
   })) {
@@ -40,10 +42,43 @@ function mockChat(t) {
   });
   const stop = listenForDrafts();
   t.after(stop);
-  return { source, context, input };
+  return { source, context, input, attachments };
 }
 
 const id = 'e00b0553-1371-4d71-a5d5-3be33e58e173';
+
+test('direct send leaves a pending attachment with its draft, while inserting text still works', async t => {
+  const { context, input, attachments } = mockChat(t);
+  input.value = '已有草稿';
+  attachments.files.push('draft.png');
+  context.sendMessageAsUser = t.mock.fn();
+  context.executeSlashCommandsWithOptions = t.mock.fn();
+
+  await assert.rejects(usePrompt('send', id, '小剧场'), /待发送附件/);
+  assert.equal(context.sendMessageAsUser.mock.callCount(), 0);
+  assert.equal(context.executeSlashCommandsWithOptions.mock.callCount(), 0);
+  assert.equal(input.value, '已有草稿');
+  assert.deepEqual(attachments.files, ['draft.png']);
+
+  await usePrompt('draft', id, '小剧场');
+  assert.equal(input.value, '已有草稿\n\n小剧场');
+  assert.deepEqual(attachments.files, ['draft.png']);
+});
+
+test('an attachment added after direct send pauses automatic generation', async t => {
+  const { context, input, attachments } = mockChat(t);
+  input.value = '已有草稿';
+  context.sendMessageAsUser = async text => ({ is_user: true, mes: text });
+  context.saveChat = async () => { attachments.files.push('draft.png'); };
+  context.executeSlashCommandsWithOptions = t.mock.fn();
+
+  const send = await usePrompt('send', id, '小剧场');
+  send();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(context.executeSlashCommandsWithOptions.mock.callCount(), 0);
+  assert.equal(input.value, '已有草稿');
+  assert.deepEqual(attachments.files, ['draft.png']);
+});
 
 test('direct send saves the source in the original chat and restores its parked draft when returning', async t => {
   const { source, context, input } = mockChat(t);

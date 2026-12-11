@@ -7,40 +7,49 @@ export function attachRepoButtons(chat, { onOpenFloor, onToggleTone, isFloorTone
   if (!chat) return { syncToneStates() {}, dispose() {} };
   let frame = 0;
   let delayedTimer = 0;
+  let fullSync = false;
+  const dirty = new Set();
+
+  function syncToneButton(button, index) {
+    if (!button) return;
+    const active = Boolean(isFloorToned?.(index));
+    if (button.getAttribute('aria-pressed') === String(active)) return;
+    button.setAttribute('aria-pressed', String(active));
+    button.title = active ? '恢复本楼层小剧场原色' : '切换本楼层小剧场亮暗色';
+  }
 
   function syncToneStates() {
-    for (const toneButton of chat.querySelectorAll('.blue-room-tone-floor')) {
-      const index = Number(toneButton.closest('.mes[mesid]')?.getAttribute('mesid'));
-      const active = Number.isInteger(index) && Boolean(isFloorToned?.(index));
-      const pressed = String(active);
-      if (toneButton.getAttribute('aria-pressed') !== pressed) {
-        toneButton.setAttribute('aria-pressed', pressed);
-        toneButton.title = active ? '恢复本楼层小剧场原色' : '切换本楼层小剧场亮暗色';
-      }
+    for (const button of chat.querySelectorAll('.blue-room-tone-floor')) {
+      syncToneButton(button, Number(button.closest('.mes[mesid]')?.getAttribute('mesid')));
     }
   }
 
   function addButtons() {
+    frame = 0;
     const messages = getTavern()?.chat ?? [];
-    for (const floor of chat.querySelectorAll('.mes[mesid] .mes_buttons')) {
-      const message = floor.closest('.mes[mesid]');
-      const index = Number(message?.getAttribute('mesid'));
+    const floors = fullSync ? chat.querySelectorAll('.mes[mesid]') : dirty;
+    for (const message of floors) {
+      if (!chat.contains(message)) continue;
+      const floor = message.querySelector('.mes_buttons');
+      if (!floor) continue;
+      const index = Number(message.getAttribute('mesid'));
       const existingRepo = floor.querySelector('.blue-room-repo-floor');
-      const existingTone = floor.querySelector('.blue-room-tone-floor');
+      let toneBtn = floor.querySelector('.blue-room-tone-floor');
       const allowed = Number.isInteger(index) && Boolean(getFloorRepoPostId(index, messages));
       if (!allowed) {
         existingRepo?.remove();
-        existingTone?.remove();
+        toneBtn?.remove();
         continue;
       }
-      if (!existingTone && onToggleTone) {
-        const toneBtn = document.createElement('div');
+      if (!toneBtn && onToggleTone) {
+        toneBtn = document.createElement('div');
         toneBtn.setAttribute('role', 'button');
         toneBtn.tabIndex = 0;
         toneBtn.className = 'mes_button blue-room-tone-floor fa-solid fa-circle-half-stroke interactable';
         toneBtn.setAttribute('aria-label', '切换本楼层小剧场亮暗色');
         floor.append(toneBtn);
       }
+      syncToneButton(toneBtn, index);
       if (!existingRepo) {
         const repoBtn = document.createElement('div');
         repoBtn.setAttribute('role', 'button');
@@ -51,12 +60,28 @@ export function attachRepoButtons(chat, { onOpenFloor, onToggleTone, isFloorTone
         floor.append(repoBtn);
       }
     }
-    syncToneStates();
+    fullSync = false;
+    dirty.clear();
+  }
+
+  function queueSync() {
+    if (!frame) frame = requestAnimationFrame(addButtons);
   }
 
   function scheduleButtons() {
-    cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(addButtons);
+    fullSync = true;
+    queueSync();
+  }
+
+  function scheduleFloor(id) {
+    if ((typeof id !== 'number' && typeof id !== 'string') || !/^\d+$/.test(String(id))) {
+      scheduleButtons();
+      return;
+    }
+    const floor = chat.querySelector(`.mes[mesid="${Number(id)}"]`);
+    if (!floor) return;
+    dirty.add(floor);
+    queueSync();
   }
 
   function scheduleDelayed() {
@@ -94,20 +119,36 @@ export function attachRepoButtons(chat, { onOpenFloor, onToggleTone, isFloorTone
   }
 
   const observer = new MutationObserver(records => {
-    if (!records.some(record => [...record.addedNodes].some(node =>
-      node instanceof Element && (node.matches('.mes, .mes_buttons') || node.querySelector('.mes_buttons'))))) return;
-    scheduleButtons();
+    if (fullSync) return;
+    for (const record of records) {
+      if (record.type === 'attributes') {
+        if (record.target.matches('.mes[mesid]')) dirty.add(record.target);
+        continue;
+      }
+      for (const node of record.addedNodes) {
+        if (!(node instanceof Element)) continue;
+        if (node.matches('.mes[mesid]')) dirty.add(node);
+        else if (node.matches('.mes_buttons')) {
+          const floor = node.closest('.mes[mesid]');
+          if (floor) dirty.add(floor);
+        } else if (!record.target.closest?.('.mes[mesid]')) {
+          for (const floor of node.querySelectorAll('.mes[mesid]')) dirty.add(floor);
+        }
+      }
+    }
+    if (dirty.size) queueSync();
   });
-  observer.observe(chat, { childList: true, subtree: true });
+  observer.observe(chat, { childList: true, subtree: true, attributes: true, attributeFilter: ['mesid'] });
 
   const unsubscribeEvents = subscribeTavernEvents({
-    MESSAGE_SENT: scheduleButtons,
-    MESSAGE_RECEIVED: scheduleDelayed,
-    CHARACTER_MESSAGE_RENDERED: scheduleButtons,
-    GENERATION_ENDED: scheduleButtons,
-    MESSAGE_UPDATED: scheduleButtons,
-    MESSAGE_EDITED: scheduleButtons,
-    MESSAGE_SWIPED: scheduleButtons,
+    MESSAGE_SENT: scheduleFloor,
+    MESSAGE_RECEIVED: scheduleFloor,
+    CHARACTER_MESSAGE_RENDERED: scheduleFloor,
+    GENERATION_ENDED: scheduleFloor,
+    MESSAGE_UPDATED: scheduleFloor,
+    MESSAGE_EDITED: scheduleFloor,
+    MESSAGE_SWIPED: scheduleFloor,
+    MESSAGE_DELETED: scheduleButtons,
     CHAT_CHANGED: scheduleDelayed,
     APP_READY: scheduleDelayed,
   });
@@ -115,7 +156,7 @@ export function attachRepoButtons(chat, { onOpenFloor, onToggleTone, isFloorTone
   window.addEventListener(FLOOR_SYNC_EVENT, scheduleButtons);
   chat.addEventListener('click', click);
   chat.addEventListener('keydown', keydown);
-  addButtons();
+  scheduleButtons();
 
   return {
     syncToneStates,
