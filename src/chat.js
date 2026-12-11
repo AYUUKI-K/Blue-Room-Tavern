@@ -10,6 +10,7 @@ let removeDraftListeners;
 let directSend = false;
 let directGeneration = false;
 let cachedSendMessageAsUserPromise;
+const parkedDrafts = new Map();
 
 async function resolveSendMessageAsUser(context) {
   if (typeof context?.sendMessageAsUser === 'function') return context.sendMessageAsUser;
@@ -75,7 +76,8 @@ export function subscribeTavernEvents(handlers) {
 function chatKey(context) {
   const id = context?.getCurrentChatId?.() ?? context?.chatId;
   if (!id) return null;
-  return JSON.stringify([context.characterId, context.groupId, id]);
+  const owner = context.groupId == null ? ['character', context.characterId] : ['group', context.groupId];
+  return JSON.stringify([...owner, id]);
 }
 
 function clearDraft() {
@@ -105,6 +107,17 @@ function stageDraft(input, data) {
     input.removeEventListener('beforeinput', rememberSelection);
     input.removeEventListener('input', onEdit);
   };
+}
+
+function restoreDraft(chat = chatKey(getTavern())) {
+  const parked = parkedDrafts.get(chat);
+  const input = document.getElementById('send_textarea');
+  if (!parked || !(input instanceof HTMLTextAreaElement) || parked.waiting) return;
+  parkedDrafts.delete(chat);
+  const current = input.value;
+  if (!current.startsWith(parked.text)) input.value = [parked.text, current].filter(Boolean).join('\n\n');
+  if (parked.staged && !draft) stageDraft(input, parked.staged);
+  if (current !== input.value) input.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
 export function recordDraftNameReplacement(input, previous, overrides) {
@@ -169,7 +182,7 @@ export function listenForDrafts() {
     GENERATION_AFTER_COMMANDS: beforeSend,
     GENERATION_ENDED: () => { capturedDraft = null; },
     GENERATION_STOPPED: () => { capturedDraft = null; },
-    CHAT_CHANGED: () => { clearDraft(); capturedDraft = null; },
+    CHAT_CHANGED: () => { clearDraft(); capturedDraft = null; restoreDraft(); },
     MESSAGE_SENT: messageSent,
   });
 
@@ -186,6 +199,7 @@ export async function usePrompt(action, postId, rawText) {
   if (!chat) throw new Error('请先在酒馆打开一个聊天。');
   const input = document.getElementById('send_textarea');
   if (!(input instanceof HTMLTextAreaElement)) throw new Error('找不到酒馆输入框。');
+  if (action === 'send' && (directSend || directGeneration)) throw new Error('酒馆正在发送小剧场，请稍等。');
 
   const nameMap = loadNameMap();
   const text = nameMap.autoApply && (nameMap.charName || nameMap.userName)
@@ -225,22 +239,29 @@ export async function usePrompt(action, postId, rawText) {
   notifyFloorSync();
 
   return () => {
-    if (chat !== chatKey(getTavern())) return;
+    if (chat !== chatKey(getTavern()) || directGeneration) return;
     void (async () => {
-      const existingDraft = input.value;
       directGeneration = true;
+      let parked;
       try {
+        try { await context.saveChat?.(); } catch {
+          globalThis.toastr?.warning?.('小剧场已写入聊天，来源记录暂未保存。');
+        }
+        if (chat !== chatKey(getTavern())) return;
+        if (input.value) {
+          parked = { text: input.value, staged: draft?.chat === chat ? draft : null, waiting: true };
+          parkedDrafts.set(chat, parked);
+        }
         await context.executeSlashCommandsWithOptions('/trigger await=true');
         notifyFloorSync();
       } catch {
-        globalThis.toastr?.warning('小剧场已发送，可以在酒馆手动触发生成。');
+        globalThis.toastr?.warning?.('小剧场已发送，可以在酒馆手动触发生成。');
       } finally {
         directGeneration = false;
-        if (existingDraft && chat === chatKey(getTavern()) && input.value !== existingDraft) {
-          input.value = [existingDraft, input.value].filter(Boolean).join('\n\n');
-          input.dispatchEvent(new Event('input', { bubbles: true }));
+        if (parked) {
+          parked.waiting = false;
+          if (chat === chatKey(getTavern())) restoreDraft(chat);
         }
-        try { await context.saveChat?.(); } catch { /* Best-effort persistence after triggering generation. */ }
       }
     })();
   };
@@ -260,8 +281,8 @@ function getFloorSource(chat, index) {
   return null;
 }
 
-export function getFloorRepoPostId(index) {
-  return getFloorSource(getTavern()?.chat, index)?.[sourceKey] ?? null;
+export function getFloorRepoPostId(index, chat = getTavern()?.chat) {
+  return getFloorSource(chat, index)?.[sourceKey] ?? null;
 }
 
 export function readFloor(index) {

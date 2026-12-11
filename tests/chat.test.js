@@ -25,7 +25,7 @@ function mockChat(t) {
   const previous = {};
   for (const [key, value] of Object.entries({
     SillyTavern: { getContext: () => context },
-    document: { getElementById: () => input },
+    document: { getElementById: id => id === 'send_textarea' ? input : null },
     HTMLTextAreaElement: Textarea,
     localStorage: { getItem: key => storage.get(key), setItem: (key, data) => storage.set(key, data) },
   })) {
@@ -44,6 +44,42 @@ function mockChat(t) {
 }
 
 const id = 'e00b0553-1371-4d71-a5d5-3be33e58e173';
+
+test('direct send saves the source in the original chat and restores its parked draft when returning', async t => {
+  const { source, context, input } = mockChat(t);
+  input.value = '第一个存档的草稿';
+  const saved = [];
+  let finishGeneration;
+  context.sendMessageAsUser = async text => {
+    const message = { is_user: true, mes: text };
+    context.chat.push(message);
+    return message;
+  };
+  context.saveChat = async () => {
+    saved.push([context.chatId, context.chat[0].extra?.blueRoomPostId]);
+  };
+  context.executeSlashCommandsWithOptions = () => {
+    input.value = '';
+    input.dispatchEvent(new Event('input'));
+    return new Promise(resolve => { finishGeneration = resolve; });
+  };
+
+  const send = await usePrompt('send', id, '发送剧场');
+  send();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(saved, [['first', id]]);
+  context.chatId = 'second';
+  input.value = '第二个存档的草稿';
+  source.emit('changed');
+  finishGeneration();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(input.value, '第二个存档的草稿');
+  assert.equal(saved.length, 1);
+  context.chatId = 'first';
+  input.value = '';
+  source.emit('changed');
+  assert.equal(input.value, '第一个存档的草稿');
+});
 
 test('draft attribution follows the actual prompt and Repo includes the prompt aliases', async t => {
   const { source, context, input } = mockChat(t);

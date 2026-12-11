@@ -1,4 +1,4 @@
-import { FLOOR_SYNC_EVENT, getFloorRepoPostId, subscribeTavernEvents } from './chat.js';
+import { FLOOR_SYNC_EVENT, getFloorRepoPostId, getTavern, subscribeTavernEvents } from './chat.js';
 
 /**
  * Mount compact Repo and Theater-Tone shortcut buttons on eligible mini-theater floor messages.
@@ -12,18 +12,22 @@ export function attachRepoButtons(chat, { onOpenFloor, onToggleTone, isFloorTone
     for (const toneButton of chat.querySelectorAll('.blue-room-tone-floor')) {
       const index = Number(toneButton.closest('.mes[mesid]')?.getAttribute('mesid'));
       const active = Number.isInteger(index) && Boolean(isFloorToned?.(index));
-      toneButton.setAttribute('aria-pressed', String(active));
-      toneButton.title = active ? '恢复本楼层小剧场原色' : '切换本楼层小剧场亮暗色';
+      const pressed = String(active);
+      if (toneButton.getAttribute('aria-pressed') !== pressed) {
+        toneButton.setAttribute('aria-pressed', pressed);
+        toneButton.title = active ? '恢复本楼层小剧场原色' : '切换本楼层小剧场亮暗色';
+      }
     }
   }
 
   function addButtons() {
+    const messages = getTavern()?.chat ?? [];
     for (const floor of chat.querySelectorAll('.mes[mesid] .mes_buttons')) {
       const message = floor.closest('.mes[mesid]');
       const index = Number(message?.getAttribute('mesid'));
       const existingRepo = floor.querySelector('.blue-room-repo-floor');
       const existingTone = floor.querySelector('.blue-room-tone-floor');
-      const allowed = Number.isInteger(index) && Boolean(getFloorRepoPostId(index));
+      const allowed = Number.isInteger(index) && Boolean(getFloorRepoPostId(index, messages));
       if (!allowed) {
         existingRepo?.remove();
         existingTone?.remove();
@@ -100,7 +104,7 @@ export function attachRepoButtons(chat, { onOpenFloor, onToggleTone, isFloorTone
     MESSAGE_SENT: scheduleButtons,
     MESSAGE_RECEIVED: scheduleDelayed,
     CHARACTER_MESSAGE_RENDERED: scheduleButtons,
-    GENERATION_ENDED: scheduleDelayed,
+    GENERATION_ENDED: scheduleButtons,
     MESSAGE_UPDATED: scheduleButtons,
     MESSAGE_EDITED: scheduleButtons,
     MESSAGE_SWIPED: scheduleButtons,

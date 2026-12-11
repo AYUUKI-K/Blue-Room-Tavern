@@ -45,6 +45,7 @@ export function filterRepoContent(value, { stripInternalTags = true, excludedTag
   let fenceIndex = 0;
   let detailsDepth = 0;
   let rawTag = '';
+  let openExcluded = 0;
   for (const match of text.matchAll(TAG)) {
     const [token, angleClose, angleName, bracketClose, bracketName] = match;
     const name = (angleName ?? bracketName)?.toLowerCase();
@@ -61,7 +62,7 @@ export function filterRepoContent(value, { stripInternalTags = true, excludedTag
       if (angleName && name === rawTag && closing) rawTag = '';
       continue;
     }
-    if (angleName && !closing && !selfClosing && !tags.has(name) &&
+    if (angleName && !closing && !selfClosing && !openExcluded && !tags.has(name) &&
         ['style', 'script', 'textarea'].includes(name)) rawTag = name;
     if (angleName && name === 'details' && !selfClosing) {
       detailsDepth = Math.max(0, detailsDepth + (closing ? -1 : 1));
@@ -72,11 +73,15 @@ export function filterRepoContent(value, { stripInternalTags = true, excludedTag
     const starts = open.get(key) ?? [];
     if (closing) {
       const from = starts.pop();
-      if (from !== undefined) removed.push([from, end]);
+      if (from !== undefined) {
+        openExcluded--;
+        removed.push([from, end]);
+      }
       else if (internal.has(name)) removed.push([start, end]);
     } else if (selfClosing) {
       removed.push([start, end]);
     } else {
+      openExcluded++;
       starts.push(start);
       open.set(key, starts);
     }

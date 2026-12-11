@@ -195,8 +195,12 @@ export function createRepoDialog(openReview) {
 
   function refreshPreview() {
     const filtered = filterRepoContent(preview.value, config);
-    const isHtml = hasHtmlMarkup(filtered);
-    const text = isHtml ? sanitizeRepoHtml(filtered) : filtered.trim();
+    const edited = preview.value !== generatedText;
+    const prepared = edited && current
+      ? applyRepoMask(filtered, { ...current, extraPending: parseExtraNames(extraInput.value) }, config)
+      : filtered;
+    const isHtml = hasHtmlMarkup(prepared);
+    const text = isHtml ? sanitizeRepoHtml(prepared) : prepared.trim();
     maskOptions.hidden = !config.enabled;
     const isFixed = config.mode === 'fixed';
     styleRow.hidden = isFixed;
@@ -213,13 +217,13 @@ export function createRepoDialog(openReview) {
     preview.hidden = showRender;
     renderTab.setAttribute('aria-pressed', String(showRender));
     sourceTab.setAttribute('aria-pressed', String(!showRender));
-    reset.disabled = preview.value === generatedText;
+    reset.disabled = !edited;
     const length = text.length;
     countLabel.textContent = `${length} / ${maxLength}`;
     submit.disabled = !length || length > maxLength;
     notice.textContent = length > maxLength ? `内容超过 ${maxLength} 字，可以在源码中裁剪。`
       : !length ? '没有可分享的内容。'
-      : reset.disabled ? '' : '更改打码或排除设置会重新生成预览。';
+      : edited ? '确认页会显示按当前规则再次处理后的内容。' : '';
     return { text, isHtml };
   }
 

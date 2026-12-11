@@ -39,3 +39,8 @@ test('Repo filter settings survive normalization and work with masking turned of
   assert.equal(applyRepoMask(filtered, { charNames: ['小蓝'] }, options), '<think>保留可选内容</think><p>小蓝</p>');
   assert.equal(sanitizeConfig({}).stripInternalTags, true);
 });
+
+test('an unfinished tag inside removed thinking does not erase the visible reply', () => {
+  const text = '<think>考虑使用 <style> 或 <textarea> 标签</think>\n<p>应当保留的正文</p>';
+  assert.equal(filterRepoContent(text).trim(), '<p>应当保留的正文</p>');
+});

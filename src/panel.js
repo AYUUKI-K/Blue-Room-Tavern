@@ -59,6 +59,8 @@ export function createPanel() {
   let loaded = false;
   let ready = false;
   let liteReady = false;
+  let supportsRepoAck = false;
+  let deliveryId = 0;
   let pendingRepo;
   let sending = false;
   let timeout;
@@ -82,29 +84,50 @@ export function createPanel() {
 
   function deliverRepo() {
     if (!liteReady || !pendingRepo) return;
-    frame.contentWindow?.postMessage({ type: 'blue-room:repo-draft', ...pendingRepo }, site.origin);
-    pendingRepo = null;
+    frame.contentWindow?.postMessage({ type: 'blue-room:repo-draft', ...pendingRepo.draft, deliveryId: pendingRepo.id }, site.origin);
+    if (!supportsRepoAck) pendingRepo = null;
+  }
+
+  function waitForLibrary() {
+    clearTimeout(timeout);
+    ready = false;
+    liteReady = false;
+    status.textContent = '正在连接 Blue Room…';
+    status.hidden = false;
+    timeout = setTimeout(() => {
+      if (!liteReady) status.textContent = '暂未收到书库响应。可以重新打开小窗或点「打开网站」。';
+    }, readyTimeout);
   }
 
   async function receive(event) {
     if (event.origin !== site.origin || event.source !== frame.contentWindow || !event.data) return;
     const request = event.data;
     if (request.type === 'blue-room:ready' || request.type === 'blue-room:lite-ready') {
-      ready = true;
-      clearTimeout(timeout);
-      status.hidden = true;
       sendTheme();
       if (request.type === 'blue-room:lite-ready') {
+        ready = true;
         liteReady = true;
+        supportsRepoAck = request.repoAck === true;
+        clearTimeout(timeout);
+        status.hidden = true;
         event.source.postMessage({ type: 'blue-room:lite-connected' }, site.origin);
         deliverRepo();
       }
       return;
     }
-    if (request.type !== 'blue-room:prompt' || !liteReady || !dialog.open || sending ||
-      !['send', 'draft'].includes(request.action) || !Number.isSafeInteger(request.id) ||
-      !validPostId(request.postId) || typeof request.text !== 'string' ||
-      !request.text.trim() || request.text.length > 250000) return;
+    if (request.type === 'blue-room:repo-received') {
+      if (pendingRepo?.id === request.deliveryId) pendingRepo = null;
+      return;
+    }
+    if (request.type !== 'blue-room:prompt' || !Number.isSafeInteger(request.id)) return;
+    function reply(error) {
+      event.source.postMessage({ type: 'blue-room:prompt-result', id: request.id, error }, site.origin);
+    }
+    if (!liteReady || !dialog.open) return reply('请先重新打开酒馆书库。');
+    if (sending) return reply('酒馆正在发送小剧场，请稍等。');
+    if (!['send', 'draft'].includes(request.action) || !validPostId(request.postId) ||
+        typeof request.text !== 'string' || !request.text.trim()) return reply('小剧场内容无效。');
+    if (request.text.length > 250000) return reply('提示词太长，超过酒馆单次处理上限。');
 
     sending = true;
     let error;
@@ -119,7 +142,7 @@ export function createPanel() {
       error = cause instanceof Error ? cause.message : '酒馆没有完成操作。';
     } finally {
       sending = false;
-      event.source.postMessage({ type: 'blue-room:prompt-result', id: request.id, error }, site.origin);
+      reply(error);
     }
   }
 
@@ -129,7 +152,11 @@ export function createPanel() {
     cancelAnimationFrame(animationFrame);
   }
 
-  frame.addEventListener('load', sendTheme);
+  frame.addEventListener('load', () => {
+    sendTheme();
+    if (supportsRepoAck) waitForLibrary();
+    frame.contentWindow?.postMessage({ type: 'blue-room:ping' }, site.origin);
+  });
   window.addEventListener('message', receive);
   dialog.addEventListener('close', () => {
     stopTheme();
@@ -148,9 +175,11 @@ export function createPanel() {
 
   return {
     open(repo) {
-      if (repo) pendingRepo = repo;
-      deliverRepo();
-      if (dialog.open) return;
+      if (repo) pendingRepo = { id: ++deliveryId, draft: repo };
+      if (dialog.open) {
+        deliverRepo();
+        return;
+      }
       opener = document.activeElement;
       dialog.showModal();
       themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class', 'data-theme'] });
@@ -159,24 +188,17 @@ export function createPanel() {
       if (loaded) {
         sendTheme();
         if (!ready) {
-          clearTimeout(timeout);
-          status.textContent = '正在连接 Blue Room…';
-          status.hidden = false;
+          waitForLibrary();
           frame.src = library.href;
-          timeout = setTimeout(() => {
-            if (!ready) status.textContent = '暂未收到网站响应。可以点右上角「打开网站」。';
-          }, readyTimeout);
           return;
         }
+        deliverRepo();
         if (liteReady) frame.contentWindow?.postMessage({ type: 'blue-room:panel-open' }, site.origin);
         return;
       }
       loaded = true;
-      status.textContent = '正在连接 Blue Room…';
+      waitForLibrary();
       frame.src = library.href;
-      timeout = setTimeout(() => {
-        if (!ready) status.textContent = '暂未收到网站响应。可以点右上角「打开网站」。';
-      }, readyTimeout);
     },
     dispose() {
       clearTimeout(timeout);

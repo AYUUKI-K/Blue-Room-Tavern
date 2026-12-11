@@ -126,16 +126,13 @@ export function parseExtraNames(input) {
 /**
  * Format a matched name/word according to the selected mask mode and style.
  */
-export function formatMaskedWord(word, config) {
-  const normalized = sanitizeConfig(config);
-  if (normalized.mode === 'fixed') {
-    return normalized.fixedText.trim() || '***';
+function formatMaskedWord(word, config) {
+  if (config.mode === 'fixed') {
+    return config.fixedText;
   }
-  const ch = normalized.style === 'custom'
-    ? normalized.customChar
-    : (MASK_STYLES[normalized.style] ?? '█');
+  const ch = config.style === 'custom' ? config.customChar : MASK_STYLES[config.style];
   const chars = Array.from(String(word ?? ''));
-  if (normalized.mode === 'full') {
+  if (config.mode === 'full') {
     return ch.repeat(Math.max(chars.length, 2));
   }
   if (chars.length <= 1) return ch;
